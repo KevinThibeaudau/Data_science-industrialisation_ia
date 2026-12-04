@@ -113,3 +113,57 @@ def test_prediction_frequence_mock(monkeypatch):
     # Vérifier la réponse
     assert reponse.status_code == 200
     assert reponse.json() == {"frequency": 0.25}
+
+
+def test_age_conducteur_invalide():
+    # Reprendre notre contrat de test valide
+    contrat = CONTRAT_VALIDE.copy()
+
+    # Remplacer un âge numérique par du texte
+    contrat["age_conducteur1"] = "inconnu"
+
+    # Envoyer le contrat à notre API
+    reponse = client.post(
+        "/predict_frequency",
+        json=contrat
+    )
+
+    # Vérifier que FastAPI refuse la valeur
+    assert reponse.status_code == 422
+
+    # Vérifier que l'erreur concerne le bon champ
+    erreurs = reponse.json()["detail"]
+
+    assert any(
+        erreur["loc"] == ["body", "age_conducteur1"]
+        for erreur in erreurs
+    )
+
+
+def test_champs_optionnels_null(monkeypatch):
+    # Partir d'un contrat valide
+    contrat = CONTRAT_VALIDE.copy()
+
+    # Tester les deux champs autorisant null
+    contrat["sex_conducteur2"] = None
+    contrat["anciennete_vehicule"] = None
+
+    # Simuler la prédiction pour tester uniquement l'API
+    def fausse_prediction(donnees):
+        assert donnees["sex_conducteur2"] is None
+        assert donnees["anciennete_vehicule"] is None
+        return 0.25
+
+    monkeypatch.setattr(
+        api_module,
+        "predict_frequency",
+        fausse_prediction
+    )
+
+    reponse = client.post(
+        "/predict_frequency",
+        json=contrat
+    )
+
+    assert reponse.status_code == 200
+    assert reponse.json() == {"frequency": 0.25}
