@@ -19,26 +19,10 @@ services:
       timeout: 3s
       retries: 20
 
-  # Creates the tables, then stops. Safe to run again.
-  init-db:
+  app:
     build: .
     image: pricing-api
-    environment: *database-url
-    command:
-      - python
-      - -c
-      - |
-        from pathlib import Path
-        from app.database import get_connection, init_db
-        init_db()
-        with get_connection() as conn:
-            conn.execute(Path("app/monitoring.sql").read_text())
-    depends_on:
-      db:
-        condition: service_healthy
-
-  app:
-    image: pricing-api
+    # The application creates the tables itself when it starts.
     environment: *database-url
     ports:
       # Only reachable from this machine: there is no authentication.
@@ -49,8 +33,8 @@ services:
       - candidates:/app/artifacts/candidates
       - predictions-log:/app/monitoring_data
     depends_on:
-      init-db:
-        condition: service_completed_successfully
+      db:
+        condition: service_healthy
 
 volumes:
   db-data:
