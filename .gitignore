@@ -2,9 +2,6 @@
 # Training and test data
 data/
 
-# Trained models
-artifacts/
-
 # Experiment results
 resultats_frequence_v2/
 
