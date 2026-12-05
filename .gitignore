@@ -1,28 +1,28 @@
 
-# Donnees d'apprentissage et de test
+# Training and test data
 data/
 
-# Modeles entraines
+# Trained models
 artifacts/
 
-# Resultats des experiences
+# Experiment results
 resultats_frequence_v2/
 
-# Environnement virtuel Python
+# Python virtual environment
 .venv/
 venv/
 
-# Fichiers temporaires Python
+# Python temporary files
 __pycache__/
 *.pyc
 
-# Cache des tests
+# Test cache
 .pytest_cache/
 
-# Fichiers de configuration locaux
+# Local configuration files
 .env
 
-# Historique des contrats envoyés en prédiction
+# History of the contracts sent for prediction
 monitoring_data/
 
 
@@ -43,4 +43,6 @@ claim_amount/**/rapport_exploration.html
 
 # Old folder, kept locally until the presentation files are moved
 sinister_amount/
-
+#technical Report
+docs/
+oldversion/

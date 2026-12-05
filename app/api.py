@@ -13,12 +13,12 @@ from claim_amount.predict import predict_claim_amount
 from frequence.predict import predict_frequency
 
 # ============================================================
-# INITIALISATION DE FASTAPI
+# FASTAPI INITIALIZATION
 # ============================================================
 
 app = FastAPI(
-    title="Tarification automobile",
-    description="API de prédiction des sinistres automobiles",
+    title="Motor insurance pricing",
+    description="Motor insurance claim prediction API",
     version="1.0.0",
 )
 
@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 # ============================================================
-# STRUCTURE DU CONTRAT AUTOMOBILE
+# MOTOR INSURANCE CONTRACT STRUCTURE
 # ============================================================
 
 class Contrat(BaseModel):
@@ -69,7 +69,7 @@ class Contrat(BaseModel):
 
 
 # ============================================================
-# STRUCTURES DES REPONSES API
+# API RESPONSE STRUCTURES
 # ============================================================
 
 class FrequenceResponse(BaseModel):
@@ -87,18 +87,18 @@ class PremiumResponse(BaseModel):
 
 
 # ============================================================
-# ENDPOINT 1 : VERIFICATION DE L'API
+# ENDPOINT 1: API HEALTH CHECK
 # ============================================================
 
 @app.get("/health")
 def health():
-    """Vérifie que l'API répond."""
+    """Check that the API responds."""
 
     return {"status": "ok"}
 
 
 # ============================================================
-# ENDPOINT 2 : PREDICTION DE LA FREQUENCE
+# ENDPOINT 2: FREQUENCY PREDICTION
 # ============================================================
 
 @app.post(
@@ -106,7 +106,7 @@ def health():
     response_model=FrequenceResponse,
 )
 def prediction_frequence(contrat: Contrat):
-    """Prédit la probabilité d'au moins un sinistre."""
+    """Predict the probability of at least one claim."""
 
     donnees = contrat.model_dump()
 
@@ -125,7 +125,7 @@ def prediction_frequence(contrat: Contrat):
 
 
 # ============================================================
-# ENDPOINT 3 : PREDICTION DE LA GRAVITE
+# ENDPOINT 3: CLAIM AMOUNT PREDICTION
 # ============================================================
 
 @app.post(
@@ -133,7 +133,7 @@ def prediction_frequence(contrat: Contrat):
     response_model=ClaimAmountResponse,
 )
 def claim_amount_prediction(contract: Contrat):
-    """Prédit le montant attendu du sinistre en euros."""
+    """Predict the expected claim amount in euros."""
 
     try:
 
@@ -152,7 +152,7 @@ def claim_amount_prediction(contract: Contrat):
 
 
 # ============================================================
-# ENDPOINT 4 : CALCUL ET STOCKAGE DE LA PRIME PURE
+# ENDPOINT 4: PURE PREMIUM COMPUTATION AND STORAGE
 # ============================================================
 
 @app.post(
@@ -160,22 +160,22 @@ def claim_amount_prediction(contract: Contrat):
     response_model=PremiumResponse,
 )
 def premium_endpoint(contract: Contrat):
-    """Calcule et enregistre la prime pure."""
+    """Compute and save the pure premium."""
 
-    # Démarrage du chronomètre
+    # Start the timer
     start_time = perf_counter()
 
-    # Conversion du contrat en dictionnaire Python
+    # Convert the contract to a Python dictionary
     data = contract.model_dump()
 
     try:
 
-        # Prédiction de la fréquence
+        # Frequency prediction
         probability = float(
             predict_frequency(data)
         )
 
-        # Prédiction de la gravité
+        # Claim amount prediction
         amount = float(
             predict_claim_amount(data)
         )
@@ -187,20 +187,20 @@ def premium_endpoint(contract: Contrat):
             detail=str(error),
         ) from error
 
-    # Calcul de la prime pure
+    # Pure premium computation
     premium = probability * amount
 
-    # Calcul du temps de prédiction en millisecondes
+    # Prediction time in milliseconds
     execution_time_ms = (
         perf_counter() - start_time
     ) * 1000
 
-    # Vérification de la configuration PostgreSQL
+    # Check the PostgreSQL configuration
     if os.getenv("DATABASE_URL"):
 
         try:
 
-            # Enregistrement dans la base de données
+            # Save to the database
             prediction_id = save_prediction(
                 input_data=data,
                 frequency=probability,
@@ -210,31 +210,31 @@ def premium_endpoint(contract: Contrat):
                 model_version=get_active_model_versions(),
             )
 
-            # Confirmation de l'enregistrement
+            # Confirm the record was saved
             logger.info(
-                "Prediction enregistree dans PostgreSQL : ID %s",
+                "Prediction saved in PostgreSQL: ID %s",
                 prediction_id,
             )
 
         except psycopg.Error as error:
 
             logger.exception(
-                "Erreur de stockage PostgreSQL."
+                "PostgreSQL storage error."
             )
 
             raise HTTPException(
                 status_code=503,
-                detail="Base de donnees indisponible.",
+                detail="Database unavailable.",
             ) from error
 
     else:
 
-        # Avertissement si PostgreSQL n'est pas configuré
+        # Warn if PostgreSQL is not configured
         logger.warning(
-            "DATABASE_URL absente : prediction non enregistree."
+            "DATABASE_URL missing: prediction not saved."
         )
 
-    # Retour des résultats
+    # Return the results
     return {
         "frequency": probability,
         "claim_amount": amount,

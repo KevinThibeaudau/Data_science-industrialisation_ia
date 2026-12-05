@@ -16,7 +16,7 @@ from app.monitoring import (
 from app.retraining_candidates import train_candidate
 
 # ============================================================
-# CONTRAT DE DEMONSTRATION
+# DEMO CONTRACT
 # ============================================================
 
 EXEMPLE = {
@@ -54,20 +54,20 @@ EXEMPLE = {
 
 
 # ============================================================
-# FONCTION COMMUNE DE TARIFICATION
+# SHARED PRICING FUNCTION
 # ============================================================
 
 def predire_contrat(donnees):
-    """Valide le contrat et calcule les trois prédictions."""
+    """Validate the contract and compute the three predictions."""
 
     try:
-        # Validation du contrat avec Pydantic
+        # Validate the contract with Pydantic
         contrat = Contrat(**donnees)
 
-        # Appel de la fonction de prédiction FastAPI
+        # Call the FastAPI prediction function
         resultat = premium_endpoint(contrat)
 
-        # Mise en forme des résultats
+        # Format the results
         return (
             round(resultat["frequency"] * 100, 4),
             round(resultat["claim_amount"], 2),
@@ -82,68 +82,68 @@ def predire_contrat(donnees):
 
 
 # ============================================================
-# MODE 1 : SAISIE MANUELLE
+# MODE 1: MANUAL ENTRY
 # ============================================================
 
 def calculer_prime(*valeurs):
-    """Transforme les champs saisis en dictionnaire."""
+    """Turn the entered fields into a dictionary."""
 
-    # Association des noms de variables aux valeurs saisies
+    # Map the variable names to the entered values
     donnees = dict(zip(EXEMPLE.keys(), valeurs))
 
-    # Gestion du second conducteur absent
+    # Handle a missing second driver
     if not donnees["sex_conducteur2"]:
         donnees["sex_conducteur2"] = None
 
-    # Appel de la fonction commune de tarification
+    # Call the shared pricing function
     return predire_contrat(donnees)
 
 
 # ============================================================
-# MODE 2 : IMPORTATION JSON
+# MODE 2: JSON IMPORT
 # ============================================================
 
 def calculer_prime_json(fichier):
-    """Charge un fichier JSON et calcule la prime."""
+    """Load a JSON file and compute the premium."""
 
-    # Vérification de la présence du fichier
+    # Check that a file was provided
     if fichier is None:
-        raise gr.Error("Veuillez importer un fichier JSON.")
+        raise gr.Error("Please import a JSON file.")
 
     try:
-        # Lecture du fichier importé
+        # Read the imported file
         with open(fichier, "r", encoding="utf-8-sig") as f:
             donnees = json.load(f)
 
     except json.JSONDecodeError as erreur:
         raise gr.Error(
-            "Le fichier JSON est invalide."
+            "The JSON file is invalid."
         ) from erreur
 
     except (OSError, UnicodeError) as erreur:
         raise gr.Error(
-            "Impossible de lire le fichier."
+            "Unable to read the file."
         ) from erreur
 
-    # Vérification de la structure du JSON
+    # Check the JSON structure
     if not isinstance(donnees, dict):
         raise gr.Error(
-            "Le fichier doit contenir un seul contrat JSON."
+            "The file must contain a single JSON contract."
         )
 
-    # Gestion du second conducteur absent
+    # Handle a missing second driver
     if not donnees.get("sex_conducteur2"):
         donnees["sex_conducteur2"] = None
 
-    # Appel de la fonction commune de tarification
+    # Call the shared pricing function
     return predire_contrat(donnees)
 
 # ============================================================
-# CONSULTATION DE L'HISTORIQUE POSTGRESQL
+# POSTGRESQL HISTORY LOOKUP
 # ============================================================
 
 def afficher_historique():
-    """Recupere les 100 dernieres predictions."""
+    """Fetch the 100 most recent predictions."""
 
     try:
         predictions = get_predictions(limit=100)
@@ -164,23 +164,23 @@ def afficher_historique():
 
     except Exception as erreur:
         raise gr.Error(
-            "Impossible de consulter PostgreSQL."
+            "Unable to query PostgreSQL."
         ) from erreur
 # ============================================================
-# ENREGISTREMENT DES RESULTATS REELS
+# RECORDING REAL RESULTS
 # ============================================================
 
 def enregistrer_resultat(prediction_id, sinistre, montant):
-    """Enregistre le resultat reel d'un contrat."""
+    """Save the real result of a contract."""
 
     if prediction_id is None:
-        raise gr.Error("Veuillez renseigner un identifiant.")
+        raise gr.Error("Please enter an identifier.")
 
     if sinistre is None:
-        raise gr.Error("Veuillez indiquer le resultat reel.")
+        raise gr.Error("Please indicate the real result.")
 
     if montant is None:
-        raise gr.Error("Veuillez renseigner un montant.")
+        raise gr.Error("Please enter an amount.")
 
     try:
         return save_feedback(
@@ -194,38 +194,38 @@ def enregistrer_resultat(prediction_id, sinistre, montant):
 
 
 def importer_resultats(fichier):
-    """Importe les resultats reels depuis un fichier CSV."""
+    """Import real results from a CSV file."""
 
     if fichier is None:
-        raise gr.Error("Veuillez importer un fichier CSV.")
+        raise gr.Error("Please import a CSV file.")
 
     try:
         nombre = import_feedback_csv(fichier)
 
         return (
-            f"{nombre} resultat(s) reel(s) "
-            "enregistre(s) avec succes."
+            f"{nombre} real result(s) "
+            "saved successfully."
         )
 
     except (ValueError, OSError, UnicodeError) as erreur:
         raise gr.Error(str(erreur)) from erreur
 
     # ============================================================
-# AFFICHAGE DES PERFORMANCES
+# PERFORMANCE DISPLAY
 # ============================================================
 
 def afficher_performances():
-    """Recupere et affiche les performances cumulees."""
+    """Fetch and display the cumulative performance."""
 
     try:
         stats = get_performance()
 
         def formater(valeur, decimales=4):
             if valeur is None:
-                return "Non disponible"
+                return "Not available"
             return f"{valeur:.{decimales}f}"
 
-        # Construction du graphique de Log Loss
+        # Build the Log Loss chart
         historique = pd.DataFrame(
             stats["historique"],
             columns=[
@@ -239,12 +239,12 @@ def afficher_performances():
 
         graphique = historique if not historique.empty else None
 
-        # Information sur la periode actuelle
+        # Information about the current period
         message = (
-            f"### Periode de monitoring n° {stats['period_id']}\n"
-            f"Contrats evalues : {stats['nombre_contrats']}\n\n"
-            f"Versions : "
-            f"{', '.join(stats['model_versions']) or 'Aucune'}"
+            f"### Monitoring period no. {stats['period_id']}\n"
+            f"Evaluated contracts: {stats['nombre_contrats']}\n\n"
+            f"Versions: "
+            f"{', '.join(stats['model_versions']) or 'None'}"
         )
 
         return (
@@ -263,15 +263,15 @@ def afficher_performances():
 
 
 # ============================================================
-# REINITIALISATION DU MONITORING
+# MONITORING RESET
 # ============================================================
 
 def reinitialiser_performances(confirmation):
-    """Ouvre une nouvelle periode sans supprimer les donnees."""
+    """Open a new period without deleting the data."""
 
     if not confirmation:
         raise gr.Error(
-            "Veuillez confirmer la reinitialisation."
+            "Please confirm the reset."
         )
 
     try:
@@ -283,15 +283,15 @@ def reinitialiser_performances(confirmation):
     return (*afficher_performances(), False)
 
 # ============================================================
-# REENTRAINEMENT DES MODELES
+# MODEL RETRAINING
 # ============================================================
 
 def reentrainer_modele(modele, demo, confirmation):
-    """Entraine un nouveau modele candidat."""
+    """Train a new candidate model."""
 
     if not confirmation:
         raise gr.Error(
-            "Veuillez confirmer le reentrainement."
+            "Please confirm the retraining."
         )
 
     try:
@@ -301,7 +301,7 @@ def reentrainer_modele(modele, demo, confirmation):
         )
 
         return "\n".join(
-            f"{cle} : {valeur}"
+            f"{cle}: {valeur}"
             for cle, valeur in resultat.items()
         )
 
@@ -310,59 +310,59 @@ def reentrainer_modele(modele, demo, confirmation):
 
 
 # ============================================================
-# CONSTRUCTION DE L'INTERFACE GRADIO
+# BUILDING THE GRADIO INTERFACE
 # ============================================================
 
 with gr.Blocks() as interface:
 
-    # Titre de l'application
-    gr.Markdown("# Tarification automobile")
+    # Application title
+    gr.Markdown("# Motor insurance pricing")
 
     gr.Markdown(
-        "Estimation de la prime pure par Machine Learning. "
-        "Renseignez manuellement un contrat ou importez "
-        "directement un fichier JSON."
+        "Pure premium estimation with Machine Learning. "
+        "Enter a contract manually or import "
+        "a JSON file directly."
     )
 
     champs = []
 
     # ========================================================
-    # ONGLETS DE SAISIE
+    # INPUT TABS
     # ========================================================
 
     with gr.Tabs():
 
         # ----------------------------------------------------
-        # ONGLET 1 : SAISIE MANUELLE
+        # TAB 1: MANUAL ENTRY
         # ----------------------------------------------------
 
-        with gr.Tab("Saisie manuelle") as tab_manuel:
+        with gr.Tab("Manual entry") as tab_manuel:
 
             gr.Markdown(
-                "## Caractéristiques du contrat"
+                "## Contract characteristics"
             )
 
             gr.Markdown(
-                "Renseignez les informations du client, "
-                "du contrat et du véhicule."
+                "Enter the information about the client, "
+                "the contract and the vehicle."
             )
 
             with gr.Accordion(
-                "Informations du contrat",
+                "Contract information",
                 open=True,
             ):
 
-                # Création automatique des champs
+                # Create the fields automatically
                 for nom, valeur in EXEMPLE.items():
 
-                    # Champs numériques
+                    # Numeric fields
                     if isinstance(valeur, (int, float)):
                         champ = gr.Number(
                             label=nom,
                             value=valeur,
                         )
 
-                    # Champs textuels
+                    # Text fields
                     else:
                         champ = gr.Textbox(
                             label=nom,
@@ -371,55 +371,55 @@ with gr.Blocks() as interface:
 
                     champs.append(champ)
 
-            # Bouton de prédiction manuelle
+            # Manual prediction button
             bouton_manuel = gr.Button(
-                "Calculer la prime",
+                "Compute the premium",
                 variant="primary",
             )
 
         # ----------------------------------------------------
-        # ONGLET 2 : IMPORTATION JSON
+        # TAB 2: JSON IMPORT
         # ----------------------------------------------------
 
-        with gr.Tab("Importer un JSON") as tab_json:
+        with gr.Tab("Import a JSON") as tab_json:
 
             gr.Markdown(
-                "## Importation d'un contrat"
+                "## Contract import"
             )
 
             gr.Markdown(
-                "Sélectionnez ou déposez un fichier JSON "
-                "contenant les caractéristiques du contrat."
+                "Select or drop a JSON file "
+                "containing the contract characteristics."
             )
 
-            # Zone de dépôt du fichier JSON
+            # JSON file drop area
             fichier_json = gr.File(
-                label="Fichier JSON du contrat",
+                label="Contract JSON file",
                 file_types=[".json"],
                 file_count="single",
                 type="filepath",
             )
 
-            # Bouton de prédiction depuis le fichier
+            # Button to predict from the file
             bouton_json = gr.Button(
-                "Calculer la prime depuis le JSON",
+                "Compute the premium from the JSON",
                 variant="primary",
             )
         # ----------------------------------------------------
-        # ONGLET 3 : HISTORIQUE
+        # TAB 3: HISTORY
         # ----------------------------------------------------
 
-        with gr.Tab("Historique") as tab_historique:
+        with gr.Tab("History") as tab_historique:
 
-            gr.Markdown("## Historique des predictions")
+            gr.Markdown("## Prediction history")
 
             gr.Markdown(
-                "Consultation des 100 dernieres predictions "
-                "enregistrees dans PostgreSQL."
+                "View the 100 most recent predictions "
+                "saved in PostgreSQL."
             )
 
             bouton_historique = gr.Button(
-                "Actualiser l'historique",
+                "Refresh the history",
                 variant="primary",
             )
 
@@ -427,11 +427,11 @@ with gr.Blocks() as interface:
                 headers=[
                     "ID",
                     "Date",
-                    "Contrat",
-                    "Frequence (%)",
-                    "Gravite (EUR)",
-                    "Prime (EUR)",
-                    "Temps (ms)",
+                    "Contract",
+                    "Frequency (%)",
+                    "Claim amount (EUR)",
+                    "Premium (EUR)",
+                    "Time (ms)",
                     "Version",
                 ],
                 interactive=False,
@@ -449,22 +449,22 @@ with gr.Blocks() as interface:
                 outputs=tableau_historique,
             )
         # ----------------------------------------------------
-        # ONGLET 4 : RESULTATS REELS
+        # TAB 4: REAL RESULTS
         # ----------------------------------------------------
 
-        with gr.Tab("Résultats réels") as tab_feedback:
+        with gr.Tab("Real results") as tab_feedback:
 
-            gr.Markdown("## Enregistrer les résultats réels")
+            gr.Markdown("## Record real results")
 
             gr.Markdown(
-                "Retrouvez l'identifiant de la prédiction "
-                "dans l'onglet Historique."
+                "Find the prediction identifier "
+                "in the History tab."
             )
 
             with gr.Row():
 
                 prediction_id = gr.Number(
-                    label="ID de la prédiction",
+                    label="Prediction ID",
                     precision=0,
                     minimum=1,
                     value=None,
@@ -472,31 +472,31 @@ with gr.Blocks() as interface:
 
                 sinistre_reel = gr.Radio(
                     choices=[
-                        ("Aucun sinistre", 0),
-                        ("Sinistre constaté", 1),
+                        ("No claim", 0),
+                        ("Claim observed", 1),
                     ],
-                    label="Résultat réel",
+                    label="Real result",
                     value=None,
                 )
 
                 montant_reel = gr.Number(
-                    label="Montant réel du sinistre (€)",
+                    label="Real claim amount (€)",
                     minimum=0,
                     value=0,
                 )
 
             gr.Markdown(
-                "Un contrat sans sinistre doit être "
-                "évalué à la fin de sa période d'observation."
+                "A contract without a claim must be "
+                "evaluated at the end of its observation period."
             )
 
             bouton_feedback = gr.Button(
-                "Enregistrer le résultat réel",
+                "Save the real result",
                 variant="primary",
             )
 
             message_feedback = gr.Textbox(
-                label="Statut de l'enregistrement",
+                label="Saving status",
                 interactive=False,
             )
 
@@ -512,27 +512,27 @@ with gr.Blocks() as interface:
 
             gr.Markdown("---")
 
-            gr.Markdown("## Importation de plusieurs résultats")
+            gr.Markdown("## Import several results")
 
             gr.Markdown(
-                "Colonnes attendues : prediction_id, "
+                "Expected columns: prediction_id, "
                 "nombre_sinistres, montant_sinistre."
             )
 
             fichier_feedback = gr.File(
-                label="Fichier CSV des résultats réels",
+                label="Real results CSV file",
                 file_types=[".csv"],
                 file_count="single",
                 type="filepath",
             )
 
             bouton_import_feedback = gr.Button(
-                "Importer les résultats",
+                "Import the results",
                 variant="primary",
             )
 
             message_import = gr.Textbox(
-                label="Statut de l'importation",
+                label="Import status",
                 interactive=False,
             )
 
@@ -543,21 +543,21 @@ with gr.Blocks() as interface:
             )
 
         # ----------------------------------------------------
-        # ONGLET 5 : MONITORING
+        # TAB 5: MONITORING
         # ----------------------------------------------------
 
         with gr.Tab("Monitoring") as tab_monitoring:
 
-            gr.Markdown("# Performance des modèles")
+            gr.Markdown("# Model performance")
 
             periode_monitoring = gr.Markdown()
 
-            gr.Markdown("## Modèle de fréquence")
+            gr.Markdown("## Frequency model")
 
             with gr.Row():
 
                 log_loss = gr.Textbox(
-                    label="Log Loss cumulée",
+                    label="Cumulative Log Loss",
                     interactive=False,
                 )
 
@@ -566,7 +566,7 @@ with gr.Blocks() as interface:
                     interactive=False,
                 )
 
-            gr.Markdown("## Modèle de gravité")
+            gr.Markdown("## Claim amount model")
 
             with gr.Row():
 
@@ -576,34 +576,34 @@ with gr.Blocks() as interface:
                 )
 
                 biais = gr.Textbox(
-                    label="Biais moyen (€)",
+                    label="Mean bias (€)",
                     interactive=False,
                 )
 
-            gr.Markdown("## Échantillon évalué")
+            gr.Markdown("## Evaluated sample")
 
             with gr.Row():
 
                 nombre_contrats = gr.Number(
-                    label="Contrats évalués",
+                    label="Evaluated contracts",
                     interactive=False,
                 )
 
                 nombre_sinistres = gr.Number(
-                    label="Sinistres observés",
+                    label="Observed claims",
                     interactive=False,
                 )
 
             graphique_log_loss = gr.LinePlot(
                 x="nombre_contrats",
                 y="log_loss_cumulee",
-                title="Évolution de la Log Loss cumulée",
-                x_title="Nombre de contrats évalués",
-                y_title="Log Loss moyenne",
+                title="Cumulative Log Loss over time",
+                x_title="Number of evaluated contracts",
+                y_title="Mean Log Loss",
             )
 
             bouton_actualiser_monitoring = gr.Button(
-                "Actualiser les performances",
+                "Refresh the performance",
                 variant="primary",
             )
 
@@ -632,20 +632,20 @@ with gr.Blocks() as interface:
 
             gr.Markdown("---")
 
-            gr.Markdown("## Nouvelle période de monitoring")
+            gr.Markdown("## New monitoring period")
 
             gr.Markdown(
-                "La réinitialisation remet les compteurs à zéro "
-                "sans supprimer les anciennes observations."
+                "Resetting sets the counters back to zero "
+                "without deleting past observations."
             )
 
             confirmation_reset = gr.Checkbox(
-                label="Confirmer la clôture de la période",
+                label="Confirm closing the period",
                 value=False,
             )
 
             bouton_reset = gr.Button(
-                "Réinitialiser le monitoring",
+                "Reset monitoring",
                 variant="stop",
             )
 
@@ -658,43 +658,43 @@ with gr.Blocks() as interface:
                 ],
             )
             # ------------------------------------------------
-            # REENTRAINEMENT DES MODELES
+            # MODEL RETRAINING
             # ------------------------------------------------
 
             gr.Markdown("---")
-            gr.Markdown("## Réentraînement des modèles")
+            gr.Markdown("## Model retraining")
 
             gr.Markdown(
-                "Le réentraînement génère un nouveau modèle "
-                "candidat sans remplacer le modèle actif."
+                "Retraining produces a new candidate "
+                "model without replacing the active model."
             )
 
             modele_retrain = gr.Radio(
                 choices=[
-                    ("Modèle de fréquence", "frequence"),
-                    ("Modèle de gravité", "gravite"),
+                    ("Frequency model", "frequence"),
+                    ("Claim amount model", "gravite"),
                 ],
-                label="Modèle à réentraîner",
+                label="Model to retrain",
                 value="frequence",
             )
 
             mode_demo = gr.Checkbox(
-                label="Mode démonstration (train.csv uniquement)",
+                label="Demo mode (train.csv only)",
                 value=True,
             )
 
             confirmation_retrain = gr.Checkbox(
-                label="Confirmer le réentraînement",
+                label="Confirm the retraining",
                 value=False,
             )
 
             bouton_retrain = gr.Button(
-                "Lancer le réentraînement",
+                "Start the retraining",
                 variant="primary",
             )
 
             resultat_retrain = gr.Textbox(
-                label="Résultat du réentraînement",
+                label="Retraining result",
                 lines=10,
                 interactive=False,
             )
@@ -711,39 +711,39 @@ with gr.Blocks() as interface:
             )
 
     # ========================================================
-    # RESULTATS COMMUNS AUX DEUX MODES
+    # RESULTS SHARED BY BOTH MODES
     # ========================================================
 
     with gr.Group(visible=True) as bloc_resultats:
 
         gr.Markdown("---")
-        gr.Markdown("## Résultats de la tarification")
+        gr.Markdown("## Pricing results")
 
         with gr.Row():
 
             frequence = gr.Number(
-                label="Probabilité de sinistre (%)",
+                label="Claim probability (%)",
                 interactive=False,
             )
 
             gravite = gr.Number(
-                label="Montant attendu du sinistre (€)",
+                label="Expected claim amount (€)",
                 interactive=False,
             )
 
             prime = gr.Number(
-                label="Prime pure (€)",
+                label="Pure premium (€)",
                 interactive=False,
             )
 
         gr.Markdown(
-            "**Formule actuarielle :** "
-            "Prime pure = Probabilité de sinistre "
-            "× Montant attendu du sinistre."
+            "**Actuarial formula:** "
+            "Pure premium = Claim probability "
+            "× Expected claim amount."
         )
 
     # ========================================================
-    # VISIBILITE DES RESULTATS SELON L'ONGLET
+    # RESULT VISIBILITY DEPENDING ON THE TAB
     # ========================================================
 
     tab_manuel.select(
@@ -779,17 +779,17 @@ with gr.Blocks() as interface:
         queue=False,
     )
     # ========================================================
-    # ASSOCIATION DES BOUTONS AUX FONCTIONS
+    # BINDING BUTTONS TO FUNCTIONS
     # ========================================================
 
-    # Prédiction depuis la saisie manuelle
+    # Prediction from manual entry
     bouton_manuel.click(
         fn=calculer_prime,
         inputs=champs,
         outputs=[frequence, gravite, prime],
     )
 
-    # Prédiction depuis un fichier JSON
+    # Prediction from a JSON file
     bouton_json.click(
         fn=calculer_prime_json,
         inputs=[fichier_json],
@@ -798,7 +798,7 @@ with gr.Blocks() as interface:
 
 
 # ============================================================
-# INTEGRATION DE GRADIO DANS FASTAPI
+# INTEGRATING GRADIO INTO FASTAPI
 # ============================================================
 
 app = gr.mount_gradio_app(

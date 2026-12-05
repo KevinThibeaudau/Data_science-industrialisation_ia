@@ -1,5 +1,5 @@
 
-"""Prédiction avec le modèle XGBoost déjà entraîné."""
+"""Prediction with the already trained XGBoost model."""
 
 from functools import lru_cache
 from pathlib import Path
@@ -18,38 +18,38 @@ MODEL_PATH = PROJECT_DIR / "artifacts" / "modele_frequence.joblib"
 
 @lru_cache(maxsize=1)
 def load_model():
-    """Charge une seule fois le pipeline XGBoost entraîné."""
+    """Load the trained XGBoost pipeline only once."""
 
     if not MODEL_PATH.is_file():
-        raise FileNotFoundError(f"Modèle introuvable : {MODEL_PATH}")
+        raise FileNotFoundError(f"Model not found: {MODEL_PATH}")
 
-    # Charger uniquement un fichier joblib de confiance.
+    # Only load a trusted joblib file.
     artifact = joblib.load(MODEL_PATH)
 
     if artifact.get("features") != "etendu":
-        raise ValueError("Le modèle n'utilise pas le groupe 'etendu'.")
+        raise ValueError("The model does not use the 'etendu' group.")
 
     if artifact.get("baseline"):
-        raise ValueError("Le modèle utilise une baseline constante.")
+        raise ValueError("The model uses a constant baseline.")
 
     if artifact.get("calibration") != "aucune":
-        raise ValueError("Cette version attend un modèle sans calibration.")
+        raise ValueError("This version expects a model without calibration.")
 
     if artifact.get("pipeline") is None:
-        raise ValueError("Aucun pipeline XGBoost trouvé.")
+        raise ValueError("No XGBoost pipeline found.")
 
     return artifact["pipeline"]
 
 
 def predict_frequency(contract):
-    """Retourne la probabilité d'au moins un sinistre."""
+    """Return the probability of at least one claim."""
 
     model = load_model()
 
-    # Préparer les 46 variables du contrat.
+    # Prepare the 46 variables of the contract.
     x = prepare_contract(contract)
 
-    # Respecter les colonnes apprises pendant l'entraînement.
+    # Match the columns learned during training.
     expected = list(model.feature_names_in_)
 
     missing = sorted(set(expected) - set(x.columns))
@@ -57,16 +57,16 @@ def predict_frequency(contract):
 
     if missing or extra:
         raise ValueError(
-            f"Colonnes incohérentes : manquantes={missing}, en trop={extra}"
+            f"Inconsistent columns: missing={missing}, extra={extra}"
         )
 
     x = x[expected]
 
-    # La colonne 1 correspond à P(sinistre).
+    # Column 1 corresponds to P(claim).
     probability = float(model.predict_proba(x)[0, 1])
 
     if not np.isfinite(probability) or not 0 <= probability <= 1:
-        raise ValueError("Probabilité invalide.")
+        raise ValueError("Invalid probability.")
 
     sauvegarder_prediction(contract, probability)
 
@@ -75,7 +75,7 @@ def predict_frequency(contract):
 
 if __name__ == "__main__":
 
-    # Tester avec le premier contrat de test.csv.
+    # Test with the first contract of test.csv.
     test_path = PROJECT_DIR / "data" / "test.csv"
 
     test = pd.read_csv(
@@ -88,4 +88,4 @@ if __name__ == "__main__":
 
     probability = predict_frequency(contract)
 
-    print(f"Probabilité de sinistre : {probability:.6f} ({probability:.2%})")
+    print(f"Claim probability: {probability:.6f} ({probability:.2%})")

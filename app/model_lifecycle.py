@@ -1,7 +1,7 @@
-"""Maintenance hors ligne des modeles : archivage, activation et rollback.
+"""Offline model maintenance: archiving, activation and rollback.
 
-Arreter tous les serveurs et processus d'entrainement avant toute modification.
-Ne charger que des artefacts locaux de confiance.
+Stop all servers and training processes before any change.
+Only load trusted local artifacts.
 """
 
 import argparse
@@ -21,27 +21,27 @@ REPORTS = ROOT / "artifacts" / "evaluations"
 
 
 def atomic_copy(source, destination, expected_hash):
-    """Copie verifiee puis remplacement atomique sur le meme volume."""
+    """Verified copy followed by an atomic replacement on the same volume."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
         temporary = Path(handle.name)
     try:
         shutil.copyfile(source, temporary)
         if fingerprint(temporary) != expected_hash:
-            raise ValueError("Empreinte de la copie incorrecte.")
+            raise ValueError("Incorrect fingerprint for the copy.")
         os.replace(temporary, destination)
     finally:
         temporary.unlink(missing_ok=True)
 
 
 def archive_active(model):
-    """Archive le modele actif sans le modifier (operation idempotente)."""
+    """Archive the active model without modifying it (idempotent operation)."""
     source = PATHS[model]
     sha = fingerprint(source)
     destination = ARCHIVES / model / sha / source.name
     if destination.exists():
         if fingerprint(destination) != sha:
-            raise ValueError("Archive existante corrompue.")
+            raise ValueError("Existing archive is corrupted.")
     else:
         atomic_copy(source, destination, sha)
     return {"modele": model, "version": sha[:12], "sha256": sha,
@@ -55,7 +55,7 @@ def list_archives():
         for path in sorted((ARCHIVES / model).glob(f"*/{active.name}")):
             sha = fingerprint(path)
             if sha != path.parent.name:
-                raise ValueError(f"Archive corrompue : {path}")
+                raise ValueError(f"Corrupted archive: {path}")
             rows.append({"modele": model, "version": sha[:12],
                          "sha256": sha, "statut": "actif sauvegarde" if sha == active_sha else "archive",
                          "fichier": str(path)})
@@ -63,59 +63,59 @@ def list_archives():
 
 
 def activate(model, version, validation, *, independent=False, offline=False):
-    """Activation manuelle apres reevaluation sur un jeu independant."""
+    """Manual activation after re-evaluation on an independent dataset."""
     if not offline or not independent:
-        raise ValueError("Confirmer l'arret du serveur et l'independance des donnees.")
+        raise ValueError("Confirm that the server is stopped and the data is independent.")
     matches = [r for r in list_models() if r["modele"] == model
                and r["version"] == version and r["statut"] == "candidat"]
     if len(matches) != 1:
-        raise ValueError("Candidat reel introuvable. Les candidats demo ne sont pas activables.")
+        raise ValueError("Real candidate not found. Demo candidates cannot be activated.")
     source = Path(matches[0]["fichier"])
     destination = PATHS[model]
     result = compare(model, version, validation)
     if result["mode_demo"] is not False:
-        raise ValueError("Provenance reelle du candidat non confirmee.")
+        raise ValueError("Real origin of the candidate is not confirmed.")
     if result["avertissements"]:
-        raise ValueError("Independance non verifiable : " + "; ".join(result["avertissements"]))
+        raise ValueError("Independence cannot be verified: " + "; ".join(result["avertissements"]))
     metric = "log_loss" if model == "frequence" else "mae"
     old, new = result["actif"][metric], result["candidat"][metric]
     if not (math.isfinite(old) and math.isfinite(new) and new < old):
-        raise ValueError(f"Le candidat n'ameliore pas {metric} : {old} -> {new}.")
+        raise ValueError(f"The candidate does not improve {metric}: {old} -> {new}.")
     if model == "frequence" and result["candidat"]["brier_score"] > result["actif"]["brier_score"]:
-        raise ValueError("Le Brier Score se degrade.")
-    # Controle des fichiers avant sauvegarde et remplacement.
+        raise ValueError("The Brier score gets worse.")
+    # Check the files before backup and replacement.
     if fingerprint(destination) != result["actif_sha256"]:
-        raise ValueError("Le modele actif a change depuis la comparaison.")
+        raise ValueError("The active model has changed since the comparison.")
     if fingerprint(source) != result["candidat_sha256"]:
-        raise ValueError("Le candidat a change depuis la comparaison.")
+        raise ValueError("The candidate has changed since the comparison.")
     if fingerprint(Path(validation)) != result["validation_sha256"]:
-        raise ValueError("Les donnees de validation ont change.")
+        raise ValueError("The validation data has changed.")
     backup = archive_active(model)
     REPORTS.mkdir(parents=True, exist_ok=True)
     report = REPORTS / f"{model}-{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}.json"
     result["archive_avant_activation"] = backup
-    result["statut"] = "Evaluation et autorisation manuelle avant remplacement"
+    result["statut"] = "Evaluation and manual approval before replacement"
     report.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     atomic_copy(source, destination, result["candidat_sha256"])
     return {"modele": model, "version_active": fingerprint(destination)[:12],
             "archive": backup, "rapport": str(report),
-            "statut": "Active sur disque. Redemarrer le serveur avant toute prediction."}
+            "statut": "Activated on disk. Restart the server before any prediction."}
 
 
 def rollback(model, version, *, offline=False):
-    """Restaure une archive de confiance en sauvegardant l'actif courant."""
+    """Restore a trusted archive after backing up the current active model."""
     if not offline:
-        raise ValueError("Arreter le serveur avant le rollback.")
+        raise ValueError("Stop the server before the rollback.")
     matches = [r for r in list_archives() if r["modele"] == model
                and version in (r["version"], r["sha256"])]
     if len(matches) != 1:
-        raise ValueError("Archive introuvable ou version ambigue.")
+        raise ValueError("Archive not found or ambiguous version.")
     target = matches[0]
     backup = archive_active(model)
     atomic_copy(Path(target["fichier"]), PATHS[model], target["sha256"])
     return {"modele": model, "version_active": fingerprint(PATHS[model])[:12],
             "archive_avant_rollback": backup,
-            "statut": "Restaure sur disque. Redemarrer le serveur avant toute prediction."}
+            "statut": "Restored on disk. Restart the server before any prediction."}
 
 
 def main():
@@ -128,9 +128,9 @@ def main():
     promotion.add_argument("version")
     promotion.add_argument("validation")
     promotion.add_argument("--independent", action="store_true", required=True,
-                           help="Confirme un jeu reel, independant, suffisant et revu.")
+                           help="Confirm a real, independent, large enough and reviewed dataset.")
     promotion.add_argument("--offline", action="store_true", required=True,
-                           help="Confirme l'arret de tous les processus de l'application.")
+                           help="Confirm that all application processes are stopped.")
     restore = commands.add_parser("rollback")
     restore.add_argument("modele", choices=PATHS)
     restore.add_argument("version")

@@ -1,4 +1,4 @@
-"""Entraine des modeles candidats sans modifier les modeles actifs."""
+"""Train candidate models without modifying the active models."""
 
 import argparse
 import hashlib
@@ -22,7 +22,7 @@ CANDIDATES_DIR = PROJECT_DIR / "artifacts" / "candidates"
 
 
 def load_training_data(demo=False):
-    """Charge l'historique et, hors demo, les retours reels autorises."""
+    """Load the historical data and, outside demo mode, the approved real feedback."""
     historique = pd.read_csv(
         TRAIN_PATH,
         dtype={
@@ -36,42 +36,42 @@ def load_training_data(demo=False):
     colonnes = set(REQUIRED) | {"nombre_sinistres", "montant_sinistre"}
     manquantes = colonnes - set(historique.columns)
     if manquantes:
-        raise ValueError(f"Colonnes historiques manquantes : {sorted(manquantes)}")
+        raise ValueError(f"Missing historical columns: {sorted(manquantes)}")
 
     if demo:
         return historique, pd.DataFrame()
 
-    # Import local : le mode demo n'a pas besoin de PostgreSQL.
+    # Local import: demo mode does not need PostgreSQL.
     from app.retraining import get_training_feedback
 
     nouvelles = pd.DataFrame(get_training_feedback())
     if nouvelles.empty:
-        raise ValueError("Aucun resultat reel autorise pour le reentrainement.")
+        raise ValueError("No real result approved for retraining.")
 
     identifiants = {"id_client", "id_contrat"}
     manquantes = (colonnes | identifiants) - set(nouvelles.columns)
     if manquantes:
-        raise ValueError(f"Colonnes feedback manquantes : {sorted(manquantes)}")
+        raise ValueError(f"Missing feedback columns: {sorted(manquantes)}")
     if not identifiants.issubset(historique.columns):
-        raise ValueError("Identifiants absents du train : doublons non verifiables.")
+        raise ValueError("Identifiers missing from train: duplicates cannot be checked.")
 
     for col in identifiants:
         nouvelles[col] = nouvelles[col].astype("string").str.strip()
         if nouvelles[col].isna().any() or nouvelles[col].eq("").any():
-            raise ValueError(f"Identifiant manquant : {col}")
+            raise ValueError(f"Missing identifier: {col}")
 
     if nouvelles["id_contrat"].duplicated().any():
-        raise ValueError("Contrats dupliques dans les nouvelles observations.")
+        raise ValueError("Duplicate contracts in the new observations.")
     connus = set(historique["id_contrat"].dropna().astype(str).str.strip())
     if nouvelles["id_contrat"].isin(connus).any():
-        raise ValueError("Un contrat du feedback figure deja dans train.csv.")
+        raise ValueError("A feedback contract is already in train.csv.")
 
     y = pd.to_numeric(nouvelles["nombre_sinistres"], errors="raise")
     montants = pd.to_numeric(nouvelles["montant_sinistre"], errors="raise")
     if not y.isin([0, 1]).all() or not np.isfinite(montants).all():
-        raise ValueError("Cibles invalides dans les nouvelles observations.")
+        raise ValueError("Invalid targets in the new observations.")
     if not ((y.eq(0) & montants.eq(0)) | (y.eq(1) & montants.gt(0))).all():
-        raise ValueError("Incoherence entre sinistralite et montant reel.")
+        raise ValueError("Inconsistency between claim indicator and real amount.")
     nouvelles["nombre_sinistres"] = y.astype(int)
     nouvelles["montant_sinistre"] = montants
 
@@ -80,11 +80,11 @@ def load_training_data(demo=False):
 
 
 def build_frequency_candidate(raw, ancien):
-    """Reapprend le pipeline complet avec ses hyperparametres actuels."""
+    """Refit the full pipeline with its current hyperparameters."""
     if (ancien.get("features") != "etendu"
             or ancien.get("baseline")
             or ancien.get("calibration") != "aucune"):
-        raise ValueError("Artefact de frequence incompatible.")
+        raise ValueError("Incompatible frequency artifact.")
     pipeline = clone(ancien["pipeline"])
     x_raw = raw[REQUIRED].copy()
     for col in NUMERIC:
@@ -92,23 +92,23 @@ def build_frequency_candidate(raw, ancien):
     x = x_for(make_features(x_raw))
     attendues = list(ancien["pipeline"].feature_names_in_)
     if set(x.columns) != set(attendues):
-        raise ValueError("Schema des variables de frequence incompatible.")
+        raise ValueError("Incompatible frequency variable schema.")
     x = x[attendues]
     y = pd.to_numeric(raw["nombre_sinistres"], errors="raise")
     if not y.isin([0, 1]).all() or y.nunique() != 2:
-        raise ValueError("La cible de frequence doit contenir 0 et 1.")
+        raise ValueError("The frequency target must contain 0 and 1.")
     pipeline.fit(x, y.astype(int))
     return {**ancien, "pipeline": pipeline}
 
 
 def train_candidate(modele, demo=False):
-    """Entraine et sauvegarde un candidat distinct du modele actif."""
+    """Train and save a candidate separate from the active model."""
     if modele not in {"frequence", "gravite"}:
-        raise ValueError("Modele inconnu.")
+        raise ValueError("Unknown model.")
 
     raw, nouvelles = load_training_data(demo=demo)
     active_path = FREQUENCY_MODEL_PATH if modele == "frequence" else CLAIM_MODEL_PATH
-    # Les artefacts actifs sont des fichiers locaux de confiance.
+    # The active artifacts are trusted local files.
     empreinte = hashlib.sha256(active_path.read_bytes()).hexdigest()
     ancien = joblib.load(active_path)
 
@@ -116,8 +116,8 @@ def train_candidate(modele, demo=False):
         candidat = build_frequency_candidate(raw, ancien)
     else:
         if not demo and not nouvelles["montant_sinistre"].gt(0).any():
-            raise ValueError("Aucun nouveau sinistre valide pour la gravite.")
-        # Reutilise la selection de variables et la correction de Duan existantes.
+            raise ValueError("No new valid claim for the claim amount model.")
+        # Reuse the existing variable selection and Duan correction.
         candidat = train_claim_amount(
             raw, threshold=ancien["threshold"], params=ancien["params"]
         )
@@ -148,7 +148,7 @@ def train_candidate(modele, demo=False):
         "contrats_entrainement": len(raw),
         "nouveaux_contrats": len(nouvelles),
         "candidat": str(chemin),
-        "statut": "Candidat non valide et non active",
+        "statut": "Candidate not validated and not activated",
     }
 
 
@@ -156,8 +156,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("modele", choices=["frequence", "gravite"])
     parser.add_argument(
-        "--demo", action="store_true", help="Entrainement sur train.csv seulement"
+        "--demo", action="store_true", help="Train on train.csv only"
     )
     args = parser.parse_args()
     for cle, valeur in train_candidate(args.modele, demo=args.demo).items():
-        print(f"{cle} : {valeur}")
+        print(f"{cle}: {valeur}")

@@ -74,7 +74,7 @@ def test_contrat_incomplet():
 
 @pytest.mark.skipif(
     not MODELE_FREQUENCE.exists(),
-    reason="Modele XGBoost absent"
+    reason="XGBoost model missing"
 )
 def test_prediction_frequence():
 
@@ -92,46 +92,46 @@ def test_prediction_frequence():
 
 def test_prediction_frequence_mock(monkeypatch):
 
-    # Fonction qui remplace temporairement XGBoost
+    # Function that temporarily replaces XGBoost
     def fausse_prediction(contrat):
         assert contrat["bonus"] == 0.5
         return 0.25
 
-    # Remplacer la fonction appelée par notre API
+    # Replace the function called by our API
     monkeypatch.setattr(
         api_module,
         "predict_frequency",
         fausse_prediction
     )
 
-    # Envoyer un contrat valide à FastAPI
+    # Send a valid contract to FastAPI
     reponse = client.post(
         "/predict_frequency",
         json=CONTRAT_VALIDE
     )
 
-    # Vérifier la réponse
+    # Check the response
     assert reponse.status_code == 200
     assert reponse.json() == {"frequency": 0.25}
 
 
 def test_age_conducteur_invalide():
-    # Reprendre notre contrat de test valide
+    # Start from our valid test contract
     contrat = CONTRAT_VALIDE.copy()
 
-    # Remplacer un âge numérique par du texte
-    contrat["age_conducteur1"] = "inconnu"
+    # Replace a numeric age with text
+    contrat["age_conducteur1"] = "unknown"
 
-    # Envoyer le contrat à notre API
+    # Send the contract to our API
     reponse = client.post(
         "/predict_frequency",
         json=contrat
     )
 
-    # Vérifier que FastAPI refuse la valeur
+    # Check that FastAPI rejects the value
     assert reponse.status_code == 422
 
-    # Vérifier que l'erreur concerne le bon champ
+    # Check that the error concerns the right field
     erreurs = reponse.json()["detail"]
 
     assert any(
@@ -141,14 +141,14 @@ def test_age_conducteur_invalide():
 
 
 def test_champs_optionnels_null(monkeypatch):
-    # Partir d'un contrat valide
+    # Start from a valid contract
     contrat = CONTRAT_VALIDE.copy()
 
-    # Tester les deux champs autorisant null
+    # Test the two fields that accept null
     contrat["sex_conducteur2"] = None
     contrat["anciennete_vehicule"] = None
 
-    # Simuler la prédiction pour tester uniquement l'API
+    # Mock the prediction to test the API only
     def fausse_prediction(donnees):
         assert donnees["sex_conducteur2"] is None
         assert donnees["anciennete_vehicule"] is None

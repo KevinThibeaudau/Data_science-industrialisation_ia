@@ -6,17 +6,17 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 # ============================================================
-# CONNEXION A POSTGRESQL
+# POSTGRESQL CONNECTION
 # ============================================================
 
 def get_connection():
-    """Ouvre une connexion à la base PostgreSQL."""
+    """Open a connection to the PostgreSQL database."""
 
     database_url = os.getenv("DATABASE_URL")
 
     if not database_url:
         raise RuntimeError(
-            "La variable DATABASE_URL n'est pas configuree."
+            "The DATABASE_URL variable is not configured."
         )
 
     return psycopg.connect(
@@ -27,11 +27,11 @@ def get_connection():
 
 
 # ============================================================
-# INITIALISATION DE LA BASE DE DONNEES
+# DATABASE INITIALIZATION
 # ============================================================
 
 def init_db():
-    """Cree la table predictions si elle n'existe pas."""
+    """Create the predictions table if it does not exist."""
 
     with get_connection() as conn:
 
@@ -58,11 +58,11 @@ def init_db():
             ON predictions (created_at DESC)
         """)
 
-    print("Base de donnees initialisee avec succes.")
+    print("Database initialized successfully.")
 
 
 # ============================================================
-# ENREGISTREMENT D'UNE PREDICTION
+# SAVING A PREDICTION
 # ============================================================
 
 def save_prediction(
@@ -73,11 +73,11 @@ def save_prediction(
     execution_time_ms: float,
     model_version: str,
 ):
-    """Enregistre une prediction et retourne son identifiant."""
+    """Save a prediction and return its identifier."""
 
     with get_connection() as conn:
 
-        resultat = conn.execute(
+        result = conn.execute(
             """
             INSERT INTO predictions (
                 id_contrat,
@@ -102,15 +102,15 @@ def save_prediction(
             ),
         ).fetchone()
 
-        return resultat["id"]
+        return result["id"]
 
 
 # ============================================================
-# CONSULTATION DE L'HISTORIQUE
+# HISTORY LOOKUP
 # ============================================================
 
 def get_predictions(limit: int = 100):
-    """Recupere les dernieres predictions enregistrees."""
+    """Fetch the most recently saved predictions."""
 
     with get_connection() as conn:
 
@@ -126,7 +126,7 @@ def get_predictions(limit: int = 100):
 
 
 # ============================================================
-# EXECUTION DIRECTE DU MODULE
+# DIRECT MODULE EXECUTION
 # ============================================================
 
 if __name__ == "__main__":

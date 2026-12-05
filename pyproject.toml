@@ -2,7 +2,7 @@
 [project]
 name = "tarification-auto"
 version = "0.1.0"
-description = "API de tarification automobile par Machine Learning"
+description = "Machine Learning motor insurance pricing API"
 requires-python = ">=3.13,<3.14"
 
 dependencies = [

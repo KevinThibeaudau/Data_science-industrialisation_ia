@@ -1,11 +1,11 @@
 from app.database import get_connection
 
 # ============================================================
-# RECUPERATION DES NOUVELLES DONNEES D'ENTRAINEMENT
+# FETCHING THE NEW TRAINING DATA
 # ============================================================
 
 def get_training_feedback():
-    """Recupere les observations validees pour le reentrainement."""
+    """Fetch the observations approved for retraining."""
 
     with get_connection() as conn:
 
@@ -27,7 +27,7 @@ def get_training_feedback():
 
         contrat = dict(observation["input_data"])
 
-        # Ajout des deux cibles reelles
+        # Add the two real targets
         contrat["nombre_sinistres"] = int(
             observation["nombre_sinistres"]
         )
@@ -42,7 +42,7 @@ def get_training_feedback():
 
 
 # ============================================================
-# TEST DU MODULE
+# MODULE TEST
 # ============================================================
 
 if __name__ == "__main__":
@@ -50,6 +50,6 @@ if __name__ == "__main__":
     donnees = get_training_feedback()
 
     print(
-        f"Observations disponibles pour "
-        f"le reentrainement : {len(donnees)}"
+        f"Observations available "
+        f"for retraining: {len(donnees)}"
     )
