@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api import app
+from app.api import CONTRACT_EXAMPLE, app
 from claim_amount import predict as claim_module
 from frequence import predict as frequency_module
 from frequence.preprocessing import prepare_contract
@@ -49,6 +49,13 @@ def test_openapi_lists_the_routes():
 
 def test_swagger_page_is_available():
     assert client.get("/docs").status_code == 200
+
+
+def test_documentation_example_is_complete():
+    schema = client.get("/openapi.json").json()["components"]["schemas"]["Contrat"]
+
+    # A missing field would make "Try it out" fail in /docs.
+    assert schema["examples"] == [CONTRACT_EXAMPLE]
 
 
 # ------------------------------------------------------------

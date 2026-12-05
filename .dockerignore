@@ -1,11 +1,26 @@
+# Files that must never be sent to the Docker build
 
 .git/
 .github/
 .venv/
+.env
+
+# Data and logs
 data/
 monitoring_data/
-notebooks/
+
+# Only the two served models belong in the image
+artifacts/candidates/
+artifacts/archives/
+artifacts/evaluations/
+
+# Not needed to run the application
 tests/
+docs/
+notebooks/
+oldversion/
+
+# Python temporary files, in any folder
 .pytest_cache/
-__pycache__/
-*.pyc
+**/__pycache__/
+**/*.pyc
