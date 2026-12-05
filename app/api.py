@@ -4,8 +4,10 @@ import os
 from time import perf_counter
 
 import psycopg
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import save_prediction
 from app.model_registry import get_active_model_versions
@@ -26,46 +28,118 @@ logger = logging.getLogger(__name__)
 
 
 # ============================================================
+# ERROR HANDLING
+# ============================================================
+
+@app.exception_handler(RequestValidationError)
+def invalid_request_handler(request: Request, error: RequestValidationError):
+    """Return a 422 that lists the invalid fields."""
+
+    # The rejected values are not sent back: NaN or Infinity cannot be
+    # written in JSON and would turn the 422 into a 500.
+    details = [
+        {"loc": e["loc"], "msg": e["msg"], "type": e["type"]}
+        for e in error.errors()
+    ]
+
+    return JSONResponse(status_code=422, content={"detail": details})
+
+
+@app.exception_handler(FileNotFoundError)
+def missing_model_handler(request: Request, error: FileNotFoundError):
+    """Return a 503 when a model file is missing."""
+
+    logger.error("Missing file: %s", error)
+
+    return JSONResponse(status_code=503, content={"detail": "Model unavailable."})
+
+
+# ============================================================
 # MOTOR INSURANCE CONTRACT STRUCTURE
 # ============================================================
 
+# Example shown in the Swagger page (/docs).
+CONTRACT_EXAMPLE = {
+    "id_client": "A00000001",
+    "id_vehicule": "V01",
+    "id_contrat": "A00000001-V01",
+    "bonus": 0.5,
+    "type_contrat": "Maxi",
+    "duree_contrat": 29,
+    "anciennete_info": 9,
+    "freq_paiement": "Biannual",
+    "paiement": "No",
+    "utilisation": "Retired",
+    "code_postal": "36233",
+    "conducteur2": "No",
+    "age_conducteur1": 85,
+    "age_conducteur2": 0,
+    "sex_conducteur1": "M",
+    "sex_conducteur2": None,
+    "anciennete_permis1": 62,
+    "anciennete_permis2": 0,
+    "anciennete_vehicule": 10,
+    "cylindre_vehicule": 1587,
+    "din_vehicule": 98,
+    "essence_vehicule": "Gasoline",
+    "marque_vehicule": "PEUGEOT",
+    "modele_vehicule": "306",
+    "debut_vente_vehicule": 10,
+    "fin_vente_vehicule": 9,
+    "vitesse_vehicule": 182,
+    "type_vehicule": "Tourism",
+    "prix_vehicule": 20700,
+    "poids_vehicule": 1210,
+}
+
+
+# Numbers must be positive or zero. The upper limits are deliberately wide:
+# they only reject values that cannot be real.
 class Contrat(BaseModel):
+
+    # strict: the text "0.5" is not accepted where a number is expected.
+    # allow_inf_nan: NaN and Infinity are rejected.
+    model_config = ConfigDict(
+        strict=True,
+        allow_inf_nan=False,
+        json_schema_extra={"examples": [CONTRACT_EXAMPLE]},
+    )
 
     id_client: str
     id_vehicule: str
     id_contrat: str
 
-    bonus: float
+    bonus: float = Field(ge=0, le=10)
     type_contrat: str
-    duree_contrat: float
-    anciennete_info: float
+    duree_contrat: float = Field(ge=0, le=1_000)
+    anciennete_info: float = Field(ge=0, le=1_000)
     freq_paiement: str
     paiement: str
     utilisation: str
     code_postal: str
     conducteur2: str
 
-    age_conducteur1: float
-    age_conducteur2: float
+    age_conducteur1: float = Field(ge=0, le=130)
+    age_conducteur2: float = Field(ge=0, le=130)
     sex_conducteur1: str
     sex_conducteur2: str | None
 
-    anciennete_permis1: float
-    anciennete_permis2: float
+    anciennete_permis1: float = Field(ge=0, le=130)
+    anciennete_permis2: float = Field(ge=0, le=130)
 
-    anciennete_vehicule: float | None
-    cylindre_vehicule: float
-    din_vehicule: float
+    anciennete_vehicule: float | None = Field(ge=0, le=200)
+    cylindre_vehicule: float = Field(ge=0, le=20_000)
+    din_vehicule: float = Field(ge=0, le=3_000)
     essence_vehicule: str
     marque_vehicule: str
     modele_vehicule: str
 
-    debut_vente_vehicule: float
-    fin_vente_vehicule: float
-    vitesse_vehicule: float
+    debut_vente_vehicule: float = Field(ge=0, le=200)
+    fin_vente_vehicule: float = Field(ge=0, le=200)
+    vitesse_vehicule: float = Field(ge=0, le=600)
     type_vehicule: str
-    prix_vehicule: float
-    poids_vehicule: float
+    prix_vehicule: float = Field(ge=0, le=10_000_000)
+    poids_vehicule: float = Field(ge=0, le=100_000)
 
 
 # ============================================================
