@@ -1,0 +1,58 @@
+# Complete application on one machine: API, Gradio interface and PostgreSQL.
+#   docker compose up --build
+
+x-database-url: &database-url
+  DATABASE_URL: postgresql://pricing:${POSTGRES_PASSWORD:-local-only}@db:5432/pricing
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: pricing
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-only}
+      POSTGRES_DB: pricing
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "pricing", "-d", "pricing"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Creates the tables, then stops. Safe to run again.
+  init-db:
+    build: .
+    image: pricing-api
+    environment: *database-url
+    command:
+      - python
+      - -c
+      - |
+        from pathlib import Path
+        from app.database import get_connection, init_db
+        init_db()
+        with get_connection() as conn:
+            conn.execute(Path("app/monitoring.sql").read_text())
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    image: pricing-api
+    environment: *database-url
+    ports:
+      # Only reachable from this machine: there is no authentication.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Training data, read only, needed for retraining.
+      - ./data:/app/data:ro
+      - candidates:/app/artifacts/candidates
+      - predictions-log:/app/monitoring_data
+    depends_on:
+      init-db:
+        condition: service_completed_successfully
+
+volumes:
+  db-data:
+  candidates:
+  predictions-log:

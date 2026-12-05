@@ -1,4 +1,5 @@
 import json
+from html import escape
 
 import gradio as gr
 import pandas as pd
@@ -54,6 +55,29 @@ EXEMPLE = {
 
 
 # ============================================================
+# READABLE VALIDATION ERRORS
+# ============================================================
+
+def format_validation_error(error):
+    """Turn a Pydantic error into one readable line per invalid field."""
+
+    lines = ["Please correct the following fields:"]
+
+    for e in error.errors():
+        field = ".".join(str(part) for part in e["loc"])
+        message = e["msg"].replace("Input should be", "must be")
+
+        # For a missing field there is no received value to show.
+        if e["type"] != "missing":
+            message += f" (received {e['input']!r})"
+
+        # Gradio displays HTML: the user's text must be escaped.
+        lines.append(f"- {escape(field)}: {escape(message)}")
+
+    return "<br>".join(lines)
+
+
+# ============================================================
 # SHARED PRICING FUNCTION
 # ============================================================
 
@@ -75,7 +99,11 @@ def predire_contrat(donnees):
         )
 
     except ValidationError as erreur:
-        raise gr.Error(str(erreur)) from erreur
+        # An invalid contract is expected: no traceback in the logs.
+        raise gr.Error(
+            format_validation_error(erreur),
+            print_exception=False,
+        ) from erreur
 
     except HTTPException as erreur:
         raise gr.Error(str(erreur.detail)) from erreur

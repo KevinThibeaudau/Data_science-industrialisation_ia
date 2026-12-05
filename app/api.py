@@ -142,6 +142,23 @@ class Contrat(BaseModel):
     poids_vehicule: float = Field(ge=0, le=100_000)
 
 
+# FastAPI removes null values from the examples of the documentation, so the
+# example of /docs would miss "sex_conducteur2". It is put back here.
+default_openapi = app.openapi
+
+
+def openapi_with_complete_example():
+    """Return the OpenAPI schema with the complete contract example."""
+
+    schema = default_openapi()
+    schema["components"]["schemas"]["Contrat"]["examples"] = [CONTRACT_EXAMPLE]
+
+    return schema
+
+
+app.openapi = openapi_with_complete_example
+
+
 # ============================================================
 # API RESPONSE STRUCTURES
 # ============================================================
