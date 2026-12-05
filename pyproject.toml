@@ -16,6 +16,7 @@ dependencies = [
     "xgboost==3.4.1",
     "joblib==1.6.0",
     "gradio>=6.33.0",
+    "psycopg[binary]>=3.3.9",
 ]
 
 [project.optional-dependencies]
