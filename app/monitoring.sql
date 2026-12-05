@@ -2,7 +2,7 @@
 BEGIN;
 
 -- ==========================================================
--- PERIODES DE MONITORING
+-- MONITORING PERIODS
 -- ==========================================================
 
 CREATE TABLE IF NOT EXISTS monitoring_periods (
@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS monitoring_periods (
     closed_at TIMESTAMPTZ
 );
 
--- Une seule periode de monitoring active simultanement
+-- Only one active monitoring period at a time
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_active_monitoring
 ON monitoring_periods ((1))
@@ -19,7 +19,7 @@ WHERE closed_at IS NULL;
 
 
 -- ==========================================================
--- RESULTATS REELS DES CONTRATS
+-- REAL CONTRACT RESULTS
 -- ==========================================================
 
 CREATE TABLE IF NOT EXISTS prediction_feedback (
@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS prediction_feedback (
 
 
 -- ==========================================================
--- CREATION DE LA PREMIERE PERIODE
+-- CREATION OF THE FIRST PERIOD
 -- ==========================================================
 
 INSERT INTO monitoring_periods (started_at)

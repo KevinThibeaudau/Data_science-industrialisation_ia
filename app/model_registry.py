@@ -1,4 +1,4 @@
-"""Inventaire des artefacts locaux et comparaison sur un CSV independant."""
+"""Inventory of local artifacts and comparison on an independent CSV."""
 
 import argparse
 import hashlib
@@ -25,7 +25,7 @@ def fingerprint(path):
 
 
 def list_models():
-    """Inventorie les fichiers sans charger ni modifier les modeles."""
+    """List the files without loading or modifying the models."""
     rows = []
     for model, active in PATHS.items():
         if active.is_file():
@@ -40,51 +40,51 @@ def list_models():
 
 
 def read_validation(path, candidate):
-    """Verifie le schema et les recoupements d'identifiants disponibles."""
+    """Check the schema and the available identifier overlaps."""
     path = Path(path).resolve()
     train = ROOT / "data" / "train.csv"
     if path == train.resolve() or (train.exists() and fingerprint(path) == fingerprint(train)):
-        raise ValueError("train.csv ne peut pas servir de validation independante.")
+        raise ValueError("train.csv cannot be used as independent validation.")
     dtype = {"code_postal": str, "modele_vehicule": str, "id_client": str, "id_contrat": str}
     data = pd.read_csv(path, dtype=dtype, low_memory=False)
     required = set(REQUIRED) | {"nombre_sinistres", "montant_sinistre"}
     if required - set(data.columns):
-        raise ValueError(f"Colonnes manquantes : {sorted(required - set(data.columns))}")
+        raise ValueError(f"Missing columns: {sorted(required - set(data.columns))}")
     if data.empty:
-        raise ValueError("Fichier de validation vide.")
+        raise ValueError("Empty validation file.")
     warnings = []
     if train.exists():
         train_data = pd.read_csv(train, dtype=dtype, low_memory=False)
         for col in ("id_contrat", "id_client"):
             if col not in train_data or col not in data or data[col].isna().any():
-                warnings.append(f"Recoupement {col} non verifiable integralement.")
+                warnings.append(f"Overlap on {col} cannot be fully verified.")
                 continue
             known = set(train_data[col].dropna().str.strip())
             if data[col].str.strip().isin(known).any():
-                raise ValueError(f"Recoupement avec train.csv : {col}")
+                raise ValueError(f"Overlap with train.csv: {col}")
     else:
-        warnings.append("train.csv absent : recoupements non verifiables.")
+        warnings.append("train.csv missing: overlaps cannot be verified.")
     if "id_contrat" in data and data["id_contrat"].dropna().str.strip().duplicated().any():
-        raise ValueError("Contrats dupliques dans la validation.")
+        raise ValueError("Duplicate contracts in the validation data.")
     feedback_clients = candidate.get("retraining", {}).get("feedback_client_ids", [])
     if feedback_clients:
         if "id_client" not in data or data["id_client"].isna().any():
-            raise ValueError("id_client requis pour verifier les nouvelles observations apprises.")
+            raise ValueError("id_client is required to check the newly learned observations.")
         if data["id_client"].str.strip().isin(feedback_clients).any():
-            raise ValueError("Recoupement avec les feedbacks appris par le candidat.")
+            raise ValueError("Overlap with the feedback learned by the candidate.")
     y = pd.to_numeric(data["nombre_sinistres"], errors="raise")
     amounts = pd.to_numeric(data["montant_sinistre"], errors="raise")
     if not y.isin([0, 1]).all() or not np.isfinite(amounts).all():
-        raise ValueError("Cibles invalides.")
+        raise ValueError("Invalid targets.")
     if not ((y.eq(0) & amounts.eq(0)) | (y.eq(1) & amounts.gt(0))).all():
-        raise ValueError("Cibles incoherentes : sinistre et montant.")
+        raise ValueError("Inconsistent targets: claim indicator and amount.")
     return data, y, amounts, warnings
 
 
 def evaluate(model, artifact, data, y, amounts):
     if model == "frequence":
         if y.nunique() != 2:
-            raise ValueError("La validation doit contenir les deux classes.")
+            raise ValueError("The validation data must contain both classes.")
         raw = data[REQUIRED].copy()
         for col in NUMERIC:
             raw[col] = pd.to_numeric(raw[col], errors="raise").astype(float)
@@ -95,24 +95,24 @@ def evaluate(model, artifact, data, y, amounts):
                 "brier_score": float(brier_score_loss(y, p))}
     mask = y.eq(1)
     if not mask.any():
-        raise ValueError("Aucun sinistre dans la validation.")
+        raise ValueError("No claim in the validation data.")
     x = clean(data.loc[mask])[artifact["variables"]]
     p = np.exp(artifact["pipeline"].predict(x)) * artifact["correction"]
     if not np.isfinite(p).all() or (p < 0).any():
-        raise ValueError("Montants predits invalides.")
+        raise ValueError("Invalid predicted amounts.")
     return {"mae": float(mean_absolute_error(amounts[mask], p)),
             "biais": float(np.mean(p - amounts[mask].to_numpy()))}
 
 
 def compare(model, version, validation_path):
-    """Comparaison en lecture seule. Ne valide et n'active aucun artefact."""
+    """Read-only comparison. Does not validate or activate any artifact."""
     matches = [r for r in list_models() if r["modele"] == model
                and r["version"] == version and r["statut"].startswith("candidat")]
     if len(matches) != 1:
-        raise ValueError("Version candidate introuvable ou ambigue.")
+        raise ValueError("Candidate version not found or ambiguous.")
     active_path = PATHS[model]
     candidate_path = Path(matches[0]["fichier"])
-    # Charger uniquement les artefacts internes et de confiance.
+    # Only load internal, trusted artifacts.
     active, candidate = joblib.load(active_path), joblib.load(candidate_path)
     data, y, amounts, warnings = read_validation(validation_path, candidate)
     return {"modele": model, "version_candidate": version,
@@ -124,11 +124,11 @@ def compare(model, version, validation_path):
             "actif": evaluate(model, active, data, y, amounts),
             "candidat": evaluate(model, candidate, data, y, amounts),
             "avertissements": warnings,
-            "statut": "Comparaison descriptive uniquement; aucune activation"}
+            "statut": "Descriptive comparison only; no activation"}
 
 
 def get_active_model_versions():
-    """Retourne les identifiants des deux modeles actifs."""
+    """Return the identifiers of the two active models."""
     return (
         f"frequence:{fingerprint(PATHS['frequence'])[:12]}"
         f" | gravite:{fingerprint(PATHS['gravite'])[:12]}"
@@ -144,7 +144,7 @@ if __name__ == "__main__":
     evaluation.add_argument("version")
     evaluation.add_argument("validation")
     evaluation.add_argument("--independent", action="store_true", required=True,
-                            help="Confirme la provenance independante et les cibles reelles.")
+                            help="Confirm the independent origin and the real targets.")
     args = parser.parse_args()
     result = list_models() if args.action == "list" else compare(args.modele, args.version, args.validation)
     print(json.dumps(result, indent=2, ensure_ascii=False))

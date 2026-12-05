@@ -1,9 +1,9 @@
 
-"""Prétraitement du modèle de fréquence automobile.
+"""Preprocessing for the motor claim frequency model.
 
-Version figée pour le groupe de variables « etendu » (46 variables).
-Les statistiques d'imputation et l'encodage sont appris lors du fit
-et conservés dans le pipeline sauvegardé avec le modèle.
+Frozen version for the "etendu" (extended) variable group (46 variables).
+Imputation statistics and encoding are learned during fit
+and stored in the pipeline saved with the model.
 """
 
 import numpy as np
@@ -18,7 +18,7 @@ EXCLUDE = [
     'nombre_sinistres', 'montant_sinistre',
 ]
 
-# Champs de description nécessaires pour créer les 46 variables.
+# Descriptive fields needed to build the 46 variables.
 REQUIRED = [
     'bonus', 'type_contrat', 'duree_contrat', 'anciennete_info',
     'freq_paiement', 'paiement', 'utilisation', 'code_postal', 'conducteur2',
@@ -41,61 +41,61 @@ NUMERIC = [
 
 
 def make_features(df):
-    """Ajoute des informations métier sans apprendre de statistiques globales.
+    """Add business features without learning global statistics.
 
-    Toutes les opérations ici s'appliquent indépendamment à chaque ligne :
-    pas de médiane calculée sur tout le dataset avant validation.
-    Les imputations apprises sur Train viendront dans le pipeline.
+    All operations here apply to each row independently:
+    no median is computed on the whole dataset before validation.
+    Imputations learned on Train come later, in the pipeline.
     """
-    d = df.copy()  # Préserver le DataFrame brut.
+    d = df.copy()  # Keep the raw DataFrame unchanged.
 
-    # Nettoyer les espaces superflus dans toutes les colonnes texte.
+    # Strip extra spaces in all text columns.
     for col in d.select_dtypes(include=['object', 'string']).columns:
         d[col] = d[col].astype('string').str.strip()
 
-    # Standardiser YES/NO et identifier la présence d'un second conducteur.
+    # Standardise YES/NO and detect whether there is a second driver.
     d['conducteur2'] = d['conducteur2'].str.upper().str.strip()
     present = d['conducteur2'].eq('YES').fillna(False)
     absent = d['conducteur2'].eq('NO').fillna(False)
 
-    # Garantir que le sexe du conducteur 2 est une variable texte
+    # Make sure the sex of driver 2 is a text variable
     d['sex_conducteur2'] = d['sex_conducteur2'].astype('string')
 
     d.loc[absent, 'sex_conducteur2'] = 'Aucun'
     d['sex_conducteur2'] = d['sex_conducteur2'].fillna('Inconnu')
     
-        # Même nettoyage du permis pour les conducteurs 1 et 2.
+        # Same driving licence cleaning for drivers 1 and 2.
     for k in (1, 2):
-        col = f'anciennete_permis{k}'  # Exemple : anciennete_permis1.
-        age = f'age_conducteur{k}'     # Exemple : age_conducteur1.
+        col = f'anciennete_permis{k}'  # Example: anciennete_permis1.
+        age = f'age_conducteur{k}'     # Example: age_conducteur1.
 
-        # La valeur 111 est suspecte : on mémorise sa présence avant suppression.
+        # The value 111 is suspicious: flag it before removing it.
         d[col + '_code111'] = d[col].eq(111).astype('int8')
         d[col] = d[col].replace(111, np.nan)
 
-        # Si âge - ancienneté < 15, l'âge estimé d'obtention est suspect.
+        # If age - seniority < 15, the estimated licensing age is suspicious.
         bad = d[col].notna() & (d[age] - d[col] < 15)
         if k == 2:
-            bad &= present  # Ne contrôler le permis 2 que si conducteur 2 existe.
+            bad &= present  # Only check licence 2 if driver 2 exists.
         d[f'permis{k}_incoherent'] = bad.astype('int8')
         d.loc[bad, col] = np.nan
 
-        # Nouvelle feature : âge estimé d'obtention du permis.
-        # Pour le conducteur 2 absent, le résultat n'a pas de sens => NaN.
+        # New feature: estimated age when the licence was obtained.
+        # Without a second driver the result is meaningless => NaN.
         d[f'age_obtention_permis{k}'] = (
             (d[age] - d[col]).where(present) if k == 2 else (d[age] - d[col])
         )
 
-    # Transformer la présence du conducteur 2 en nombre 0/1.
+    # Turn the presence of driver 2 into a 0/1 number.
     d['conducteur2_present'] = present.astype('int8')
 
-    # Différence d'âge en valeur absolue ; NaN si pas de 2e conducteur.
+    # Absolute age difference; NaN if there is no second driver.
     d['ecart_age_conducteurs'] = (
         d['age_conducteur1'] - d['age_conducteur2']
     ).abs().where(present)
 
-    # Puissance DIN par tonne (si poids en kilogrammes).
-    # Les zéros au dénominateur deviennent NaN pour éviter une division par zéro.
+    # DIN power per tonne (if the weight is in kilograms).
+    # Zero denominators become NaN to avoid division by zero.
     d['rapport_puissance_poids'] = (
         1000 * d['din_vehicule'] / d['poids_vehicule'].replace(0, np.nan)
     )
@@ -103,43 +103,43 @@ def make_features(df):
         d['prix_vehicule'] / d['din_vehicule'].replace(0, np.nan)
     )
 
-    # Les codes sont géographiques (probablement codes INSEE, pas simplement CP).
+    # The codes are geographic (probably INSEE codes, not just postal codes).
     cp = d['code_postal'].astype('string').str.upper().str.strip().str.replace(
         r'\.0$', '', regex=True
     )
-    # Compléter les codes numériques courts : « 1001 » devient « 01001 ».
+    # Pad short numeric codes: "1001" becomes "01001".
     cp = cp.where(
         ~(cp.str.isnumeric().fillna(False) & cp.str.len().lt(5)),
         cp.str.zfill(5),
     )
-    dept = cp.str[:2]  # Métropole : deux premiers caractères, dont 2A/2B.
+    dept = cp.str[:2]  # Mainland France: first two characters, including 2A/2B.
     overseas = cp.str.startswith(('97', '98'), na=False)
-    # Outre-mer : trois premiers caractères (971, 972, ...).
+    # Overseas: first three characters (971, 972, ...).
     d['departement'] = dept.mask(overseas, cp.str[:3]).fillna('Inconnu')
 
-    # Clé catégorielle véhicule ; ex. « RENAULT|CLIO ».
+    # Categorical vehicle key, e.g. "RENAULT|CLIO".
     d['marque_modele'] = (
         d['marque_vehicule'].fillna('Inconnu').str.upper() + '|'
         + d['modele_vehicule'].fillna('Inconnu').str.upper()
     )
 
-    # Âge minimum des conducteurs du contrat.
-    # Sans 2e conducteur, utiliser l'âge du conducteur 1.
+    # Minimum age of the drivers on the contract.
+    # Without a second driver, use the age of driver 1.
     d['age_min_conducteurs'] = np.where(
         present,
         np.minimum(d['age_conducteur1'], d['age_conducteur2']),
         d['age_conducteur1'],
     )
 
-    # Ancienneté minimum des permis présents.
-    # np.fmin ignore un NaN quand l'autre valeur existe.
+    # Minimum seniority of the existing licences.
+    # np.fmin ignores a NaN when the other value exists.
     d['anciennete_min_permis'] = np.where(
         present,
         np.fmin(d['anciennete_permis1'], d['anciennete_permis2']),
         d['anciennete_permis1'],
     )
 
-    # Autres candidats : véhicule ancien, transformation de prix, ratios, interactions.
+    # Other candidates: old vehicle, price transform, ratios, interactions.
     d['age_vehicule_collection'] = d['anciennete_vehicule'].ge(30).astype('int8')
     d['log_prix_vehicule'] = np.log1p(d['prix_vehicule'].where(d['prix_vehicule'].ge(0)))
     d['prix_par_poids'] = d['prix_vehicule'] / d['poids_vehicule'].replace(0, np.nan)
@@ -147,19 +147,19 @@ def make_features(df):
     d['age1_x_din'] = d['age_conducteur1'] * d['din_vehicule']
     d['duree_par_info'] = d['duree_contrat'] / d['anciennete_info'].replace(0, np.nan)
 
-    # XGBoost/pipeline gèrent les NaN, mais pas les infinis.
+    # XGBoost and the pipeline handle NaN, but not infinite values.
     return d.replace([np.inf, -np.inf], np.nan)
 
 
 def x_for(df):
-    """Conserve les 46 caractéristiques du groupe « etendu ».
+    """Keep the 46 features of the "etendu" (extended) group.
 
-    La colonne cible, les identifiants et le code géographique brut
-    sont exclus. On garde le département construit dans make_features.
+    The target column, the identifiers and the raw geographic code
+    are excluded. The department built in make_features is kept.
     """
     x = df.drop(columns=EXCLUDE, errors='ignore').copy()
 
-    # Conversion compatible avec SimpleImputer et OneHotEncoder.
+    # Conversion compatible with SimpleImputer and OneHotEncoder.
     for c in x.select_dtypes(exclude='number').columns:
         x[c] = x[c].astype('object').where(x[c].notna(), np.nan)
 
@@ -167,24 +167,24 @@ def x_for(df):
 
 
 def preprocessor(x, min_frequency=60, max_categories=150):
-    """Prépare les deux sortes de colonnes avant l'apprentissage.
+    """Prepare both kinds of columns before training.
 
-    Numériques   : médiane + indicateur de valeur manquante.
-    Catégorielles: catégorie « Inconnu » + encodage One-Hot.
-    Le fit de ces transformations n'a lieu que sur les lignes d'entraînement
-    du fold grâce à Pipeline : la validation ne fuit pas dans les médianes.
+    Numeric    : median + missing value indicator.
+    Categorical: "Inconnu" (unknown) category + One-Hot encoding.
+    Thanks to Pipeline, these transforms are fitted only on the training rows
+    of the fold: validation data does not leak into the medians.
     """
     numeric = x.select_dtypes(include='number').columns.tolist()
     categorical = x.select_dtypes(exclude='number').columns.tolist()
 
     return ColumnTransformer([
-        # Ex. NaN d'ancienneté -> médiane du Train de ce fold.
+        # E.g. missing seniority -> median of this fold's training rows.
         ('num', SimpleImputer(
             strategy='median',
             add_indicator=True,
             keep_empty_features=True,
         ), numeric),
-        # Ex. « DIESEL » -> colonne binaire DIESEL=1, autres=0.
+        # E.g. "DIESEL" -> binary column DIESEL=1, others=0.
         ('cat', Pipeline([
             ('fill', SimpleImputer(
                 strategy='constant', fill_value='Inconnu', keep_empty_features=True,
@@ -199,18 +199,18 @@ def preprocessor(x, min_frequency=60, max_categories=150):
 
 
 def prepare_contract(contract):
-    """Convertit un contrat JSON (dict) en 46 variables non encore imputées.
+    """Convert a JSON contract (dict) into 46 variables, not yet imputed.
 
-    Les contrôles de types et de valeurs métier seront aussi réalisés par
-    le schéma d'entrée de l'API. Ici, on garantit les types de colonnes
-    nécessaires à la transformation, même quand une valeur vaut null.
+    Type and business value checks are also meant to be done by
+    the API input schema. Here we guarantee the column types
+    needed by the transformation, even when a value is null.
     """
     if not isinstance(contract, dict):
-        raise TypeError('Le contrat doit être un dictionnaire JSON')
+        raise TypeError('The contract must be a JSON dictionary')
 
     missing = sorted(set(REQUIRED) - set(contract))
     if missing:
-        raise ValueError(f'Champs manquants : {missing}')
+        raise ValueError(f'Missing fields: {missing}')
 
     df = pd.DataFrame([contract])
     df['code_postal'] = df['code_postal'].astype('string')
@@ -220,5 +220,5 @@ def prepare_contract(contract):
 
     result = x_for(make_features(df))
     if result.shape[1] != 46:
-        raise ValueError(f'46 variables attendues, {result.shape[1]} trouvées')
+        raise ValueError(f'Expected 46 variables, found {result.shape[1]}')
     return result

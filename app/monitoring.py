@@ -5,11 +5,11 @@ import math
 from app.database import get_connection
 
 # ============================================================
-# GESTION DES PERIODES DE MONITORING
+# MONITORING PERIOD MANAGEMENT
 # ============================================================
 
 def get_active_period(conn):
-    """Recupere la periode de monitoring actuellement ouverte."""
+    """Fetch the currently open monitoring period."""
 
     periode = conn.execute("""
         SELECT id
@@ -18,13 +18,13 @@ def get_active_period(conn):
     """).fetchone()
 
     if periode is None:
-        raise ValueError("Aucune periode de monitoring active.")
+        raise ValueError("No active monitoring period.")
 
     return periode["id"]
 
 
 # ============================================================
-# ENREGISTREMENT DES RESULTATS REELS
+# RECORDING REAL RESULTS
 # ============================================================
 
 def insert_feedback(
@@ -34,30 +34,30 @@ def insert_feedback(
     nombre_sinistres,
     montant_sinistre,
 ):
-    """Valide et enregistre le resultat reel d'un contrat."""
+    """Validate and save the real result of a contract."""
 
-    # Verification du resultat reel
+    # Check the real result
     if nombre_sinistres not in (0, 1):
         raise ValueError(
-            "Le resultat doit etre egal a 0 ou 1."
+            "The result must be 0 or 1."
         )
 
     montant_sinistre = float(montant_sinistre)
 
     if not math.isfinite(montant_sinistre):
-        raise ValueError("Montant invalide.")
+        raise ValueError("Invalid amount.")
 
     if nombre_sinistres == 0 and montant_sinistre != 0:
         raise ValueError(
-            "Un contrat sans sinistre doit avoir un montant nul."
+            "A contract without a claim must have a zero amount."
         )
 
     if nombre_sinistres == 1 and montant_sinistre < 0.01:
         raise ValueError(
-            "Le montant du sinistre doit etre positif."
+            "The claim amount must be positive."
         )
 
-    # Recherche de la prediction initiale
+    # Look up the original prediction
     prediction = conn.execute(
         """
         SELECT id_contrat
@@ -68,9 +68,9 @@ def insert_feedback(
     ).fetchone()
 
     if prediction is None:
-        raise ValueError("Identifiant de prediction inconnu.")
+        raise ValueError("Unknown prediction identifier.")
 
-    # Verification de l'absence de doublon
+    # Check that there is no duplicate
     existant = conn.execute(
         """
         SELECT prediction_id
@@ -83,10 +83,10 @@ def insert_feedback(
 
     if existant is not None:
         raise ValueError(
-            "Ce contrat a deja ete evalue."
+            "This contract has already been evaluated."
         )
 
-    # Enregistrement du resultat reel
+    # Save the real result
     conn.execute(
         """
         INSERT INTO prediction_feedback (
@@ -113,11 +113,11 @@ def save_feedback(
     nombre_sinistres,
     montant_sinistre,
 ):
-    """Enregistre manuellement un resultat reel."""
+    """Manually save a real result."""
 
     with get_connection() as conn:
 
-        # Evite un changement de periode pendant l'enregistrement
+        # Prevent a period change while saving
         conn.execute("SELECT pg_advisory_xact_lock(14001)")
 
         period_id = get_active_period(conn)
@@ -130,15 +130,15 @@ def save_feedback(
             montant_sinistre,
         )
 
-    return "Resultat reel enregistre avec succes."
+    return "Real result saved successfully."
 
 
 # ============================================================
-# IMPORTATION DES RESULTATS REELS DEPUIS UN CSV
+# IMPORTING REAL RESULTS FROM A CSV
 # ============================================================
 
 def import_feedback_csv(fichier):
-    """Importe plusieurs resultats reels depuis un CSV."""
+    """Import several real results from a CSV file."""
 
     compteur = 0
 
@@ -155,7 +155,7 @@ def import_feedback_csv(fichier):
         if not colonnes_requises.issubset(
             lecteur.fieldnames or []
         ):
-            raise ValueError("Colonnes CSV incorrectes.")
+            raise ValueError("Incorrect CSV columns.")
 
         with get_connection() as conn:
 
@@ -179,13 +179,13 @@ def import_feedback_csv(fichier):
 
 
 # ============================================================
-# CALCUL DE LA LOG LOSS INDIVIDUELLE
+# INDIVIDUAL LOG LOSS COMPUTATION
 # ============================================================
 
 def calculer_log_loss(probabilite, resultat_reel):
-    """Calcule l'erreur probabiliste d'une prediction."""
+    """Compute the probabilistic error of a prediction."""
 
-    # Evite les logarithmes de zero
+    # Avoid the logarithm of zero
     epsilon = 1e-15
 
     p = max(
@@ -200,11 +200,11 @@ def calculer_log_loss(probabilite, resultat_reel):
 
 
 # ============================================================
-# CALCUL DES PERFORMANCES CUMULEES
+# CUMULATIVE PERFORMANCE COMPUTATION
 # ============================================================
 
 def get_performance():
-    """Calcule les performances de la periode active."""
+    """Compute the performance of the active period."""
 
     with get_connection() as conn:
 
@@ -252,7 +252,7 @@ def get_performance():
             observation["montant_sinistre"]
         )
 
-        # Performance du modele de frequence
+        # Frequency model performance
         log_loss = calculer_log_loss(p, y)
 
         somme_log_loss += log_loss
@@ -260,8 +260,8 @@ def get_performance():
 
         nombre_contrats += 1
 
-        # Performance du modele de gravite
-        # Uniquement pour les contrats sinistres
+        # Claim amount model performance
+        # Only for contracts with a claim
         if y == 1:
 
             erreur = montant_predit - montant_reel
@@ -271,7 +271,7 @@ def get_performance():
 
             nombre_sinistres += 1
 
-        # Evolution des performances cumulees
+        # Evolution of the cumulative performance
         historique.append({
             "prediction_id": observation["id"],
             "nombre_contrats": nombre_contrats,
@@ -283,7 +283,7 @@ def get_performance():
                 if nombre_sinistres else None,
         })
 
-    # Synthese des performances
+    # Performance summary
     return {
         "period_id": period_id,
 
@@ -317,11 +317,11 @@ def get_performance():
 
 
 # ============================================================
-# REINITIALISATION DU MONITORING
+# MONITORING RESET
 # ============================================================
 
 def reset_monitoring():
-    """Cloture la periode et ouvre une nouvelle periode."""
+    """Close the period and open a new one."""
 
     with get_connection() as conn:
 
@@ -329,7 +329,7 @@ def reset_monitoring():
 
         period_id = get_active_period(conn)
 
-        # Cloture de la periode actuelle
+        # Close the current period
         conn.execute(
             """
             UPDATE monitoring_periods
@@ -339,7 +339,7 @@ def reset_monitoring():
             (period_id,),
         )
 
-        # Creation de la nouvelle periode
+        # Create the new period
         nouvelle_periode = conn.execute("""
             INSERT INTO monitoring_periods (started_at)
             VALUES (NOW())

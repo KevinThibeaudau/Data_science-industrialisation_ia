@@ -1,27 +1,27 @@
 
 FROM python:3.13-slim
 
-# Copier uv depuis son image officielle
+# Copy uv from its official image
 COPY --from=ghcr.io/astral-sh/uv:0.13.8 /uv /uvx /bin/
 
 WORKDIR /app
 
-# Utiliser le Python déjà présent dans l'image
+# Use the Python already included in the image
 ENV UV_PYTHON_DOWNLOADS=0
 
-# Copier la configuration des dépendances
+# Copy the dependency configuration
 COPY pyproject.toml uv.lock ./
 
-# Installer uniquement les dépendances de production
+# Install production dependencies only
 RUN uv sync --locked --no-dev --no-install-project --no-cache
 
-# Copier l'application et le modèle
+# Copy the application and the model
 COPY app/ ./app/
 COPY frequence/ ./frequence/
 COPY claim_amount/ ./claim_amount/
 COPY artifacts/ ./artifacts/
 
-# Utiliser le Python de l'environnement virtuel créé par uv
+# Use the Python of the virtual environment created by uv
 ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000

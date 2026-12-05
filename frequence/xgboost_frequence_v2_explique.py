@@ -1,47 +1,47 @@
 """
-XGBOOST FRÉQUENCE V2 — VERSION PÉDAGOGIQUE
+XGBOOST FREQUENCY V2 — TEACHING VERSION
 ========================================
 
-QUESTION : pour chaque contrat, quelle est la probabilité d'au moins un sinistre ?
-CIBLE    : nombre_sinistres, avec 0 = aucun sinistre, 1 = sinistre.
-SORTIE   : resultats_frequence_v2/soumission_frequence_xgboost.csv
-           Deux colonnes : INDEX,pred (pred est une probabilité entre 0 et 1).
+QUESTION : for each contract, what is the probability of at least one claim?
+TARGET   : nombre_sinistres, with 0 = no claim, 1 = claim.
+OUTPUT   : resultats_frequence_v2/soumission_frequence_xgboost.csv
+           Two columns: INDEX,pred (pred is a probability between 0 and 1).
 
-Ce fichier conserve les mêmes opérations statistiques, paramètres, algorithmes
-et fichiers de sortie que xgboost_frequence_v2.py.
-Il est simplement réorganisé visuellement et commenté pour l'apprentissage.
+This file keeps the same statistical operations, parameters, algorithms
+and output files as xgboost_frequence_v2.py.
+It is only reorganised visually and commented for learning purposes.
 
-PLAN :
-    1. Définir les variables utilisables.
-    2. Lire et contrôler les CSV.
-    3. Construire les variables supplémentaires (feature engineering).
-    4. Créer un pipeline : imputations + One-Hot + XGBoost.
-    5. Réserver ~20 % des contrats comme test interne (holdout).
-    6. Faire une validation croisée par client sur les ~80 % restants.
-    7. Comparer les groupes de variables et optimiser avec Optuna.
-    8. Calibrer les probabilités si cela améliore la Log Loss.
-    9. Mesurer UNE FOIS la performance du test interne.
-   10. Réentraîner sur toutes les données étiquetées et prédire test.csv.
+PLAN:
+    1. Define the usable variables.
+    2. Read and check the CSV files.
+    3. Build additional variables (feature engineering).
+    4. Create a pipeline: imputations + One-Hot + XGBoost.
+    5. Hold out ~20% of the contracts as an internal test set (holdout).
+    6. Run client-grouped cross-validation on the remaining ~80%.
+    7. Compare the variable groups and optimise with Optuna.
+    8. Calibrate the probabilities if it improves the Log Loss.
+    9. Measure the internal test performance ONCE.
+   10. Retrain on all labelled data and predict test.csv.
 
-IMPORTANT :
-    - Le test interne est extrait de train.csv ; les vraies réponses y existent.
-    - test.csv est le jeu EXTERNE sans réponses, utilisé pour la soumission.
-    - On ne change PAS les hyperparamètres après avoir vu le test interne.
-    - Pas de taux annuel sans durée d'exposition connue : la cible est binaire.
+IMPORTANT:
+    - The internal test is taken from train.csv, so the true answers are known.
+    - test.csv is the EXTERNAL set without answers, used for the submission.
+    - The hyperparameters are NOT changed after seeing the internal test.
+    - No annual rate without a known exposure duration: the target is binary.
 
-Commandes (depuis le dossier du projet contenant data/) :
+Commands (from the project folder containing data/):
     python xgboost_frequence_v2_explique.py --trials 2 --folds 3 --threads 4
     python xgboost_frequence_v2_explique.py --trials 80 --folds 5 --threads 4
 """
 
-from __future__ import annotations  # Autorise notamment l'évaluation différée des annotations.
+from __future__ import annotations  # Allows, among others, postponed evaluation of annotations.
 
-# Bibliothèques standard : arguments terminal, JSON, chemins de fichiers.
+# Standard library: command-line arguments, JSON, file paths.
 import argparse
 import json
 from pathlib import Path
 
-# Données, entraînement, optimisation, métriques et sauvegarde.
+# Data, training, optimisation, metrics and saving.
 import joblib
 import numpy as np
 import optuna
@@ -65,14 +65,14 @@ from xgboost import XGBClassifier
 
 
 # =============================================================================
-# 1 — COLONNES ET PARAMÈTRES FIXES
+# 1 — COLUMNS AND FIXED PARAMETERS
 # =============================================================================
 
-# Graine aléatoire : rend les essais reproductibles à environnement identique.
+# Random seed: makes runs reproducible in an identical environment.
 SEED = 42
 
-# Colonnes qui DOIVENT exister dans train.csv et test.csv.
-# Ici, on ne liste pas les identifiants supplémentaires présents seulement en Train.
+# Columns that MUST exist in train.csv and test.csv.
+# The extra identifiers present only in Train are not listed here.
 REQUIRED = [
     'index', 'bonus', 'type_contrat', 'duree_contrat', 'anciennete_info',
     'freq_paiement', 'paiement', 'utilisation', 'code_postal', 'conducteur2',
@@ -84,27 +84,27 @@ REQUIRED = [
     'type_vehicule', 'prix_vehicule', 'poids_vehicule',
 ]
 
-# Ces colonnes sont EXCLUES du modèle (mais certaines servent aux contrôles).
-# nombre_sinistres = la cible ; montant_sinistre = une autre réponse, interdite en X.
-# id_client = sert à séparer les clients, mais ne peut pas servir de feature.
+# These columns are EXCLUDED from the model (some are still used for checks).
+# nombre_sinistres = the target; montant_sinistre = another answer, forbidden in X.
+# id_client = used to split by client, but cannot be used as a feature.
 EXCLUDE = [
     'index', 'id_client', 'id_vehicule', 'id_contrat', 'code_postal',
     'nombre_sinistres', 'montant_sinistre',
 ]
 
-# Quatre variables supplémentaires de notre première sélection.
+# Four additional variables from our first selection.
 SELECTED = [
     'age_obtention_permis1', 'ecart_age_conducteurs',
     'prix_par_cheval', 'departement',
 ]
 
-# Cinq autres variables candidates.
+# Five other candidate variables.
 EXTRA = [
     'age_obtention_permis2', 'rapport_puissance_poids', 'conducteur2_present',
     'anciennete_permis1_code111', 'anciennete_permis2_code111',
 ]
 
-# Onze variables supplémentaires ; elles ne sont PAS toutes automatiquement retenues.
+# Eleven additional variables; they are NOT all kept automatically.
 EXTENDED = [
     'marque_modele', 'age_min_conducteurs', 'anciennete_min_permis',
     'age_vehicule_collection', 'log_prix_vehicule', 'prix_par_poids',
@@ -112,7 +112,7 @@ EXTENDED = [
     'permis1_incoherent', 'permis2_incoherent',
 ]
 
-# Les quatre expériences que le programme va comparer : 26, 30, 35 ou 46 features.
+# The four experiments the program compares: 26, 30, 35 or 46 features.
 FEATURE_SETS = {
     'base': [],
     'selection': SELECTED,
@@ -120,133 +120,133 @@ FEATURE_SETS = {
     'etendu': SELECTED + EXTRA + EXTENDED,
 }
 
-# Première configuration raisonnable avant l'optimisation Optuna.
-# Les valeurs ne sont PAS garanties optimales ; elles servent de point de départ.
+# First reasonable configuration before the Optuna optimisation.
+# The values are NOT guaranteed to be optimal; they are a starting point.
 DEFAULT = dict(
-    n_estimators=350,          # Nombre d'arbres successifs.
-    max_depth=3,              # Profondeur maximale de chaque arbre.
-    learning_rate=0.045,      # Contribution de chaque nouvel arbre.
-    min_child_weight=5,       # Contraint la création des feuilles de l'arbre.
-    subsample=0.85,           # Fraction des contrats utilisée par arbre.
-    colsample_bytree=0.85,    # Fraction des variables utilisée par arbre.
-    reg_lambda=5.0,           # Régularisation L2.
-    reg_alpha=0.0,            # Régularisation L1.
-    gamma=0.0,                # Gain minimal pour autoriser une séparation.
-    min_frequency=20,         # Regroupement des catégories rares (One-Hot).
-    max_categories=70,        # Nombre maximal de modalités encodées.
+    n_estimators=350,          # Number of successive trees.
+    max_depth=3,              # Maximum depth of each tree.
+    learning_rate=0.045,      # Contribution of each new tree.
+    min_child_weight=5,       # Constrains the creation of tree leaves.
+    subsample=0.85,           # Fraction of contracts used per tree.
+    colsample_bytree=0.85,    # Fraction of variables used per tree.
+    reg_lambda=5.0,           # L2 regularisation.
+    reg_alpha=0.0,            # L1 regularisation.
+    gamma=0.0,                # Minimum gain required to allow a split.
+    min_frequency=20,         # Grouping of rare categories (One-Hot).
+    max_categories=70,        # Maximum number of encoded categories.
 )
 
 
 # =============================================================================
-# 2 — LECTURE ET CONTRÔLE DES DONNÉES
+# 2 — READING AND CHECKING THE DATA
 # =============================================================================
 
 def read_data(train_path, test_path):
-    """Charge les CSV et refuse toute erreur de schéma ou de cible.
+    """Load the CSV files and reject any schema or target error.
 
-    Retour : (train, test), avec un index Pandas propre (0, 1, 2, ...).
-    Rien n'est encore entraîné. Le vrai test.csv ne contient pas la réponse.
+    Returns: (train, test), with a clean Pandas index (0, 1, 2, ...).
+    Nothing is trained yet. The real test.csv does not contain the answer.
     """
-    # Le code géographique doit rester en texte : 01001, 2A004, 97101, etc.
+    # The geographic code must stay as text: 01001, 2A004, 97101, etc.
     train = pd.read_csv(train_path, dtype={'code_postal': 'string'}, low_memory=False)
     test = pd.read_csv(test_path, dtype={'code_postal': 'string'}, low_memory=False)
 
-    # Contrôles communs aux deux fichiers.
+    # Checks common to both files.
     for name, df in [('Train', train), ('Test', test)]:
-        missing = sorted(set(REQUIRED) - set(df))  # Colonnes attendues non trouvées.
+        missing = sorted(set(REQUIRED) - set(df))  # Expected columns that were not found.
         if missing:
-            raise ValueError(f'{name}: variables manquantes : {missing}')
-        # INDEX doit exister pour chaque contrat et être unique dans son fichier.
+            raise ValueError(f'{name}: missing variables: {missing}')
+        # INDEX must exist for every contract and be unique within its file.
         if df['index'].isna().any() or df['index'].duplicated().any():
-            raise ValueError(f'{name}: INDEX manquant ou duplique')
+            raise ValueError(f'{name}: missing or duplicated INDEX')
 
-    # Ces trois colonnes sont indispensables dans train.csv uniquement.
+    # These three columns are required in train.csv only.
     for col in ('id_client', 'nombre_sinistres', 'montant_sinistre'):
         if col not in train:
-            raise ValueError(f'Train: colonne absente {col}')
+            raise ValueError(f'Train: missing column {col}')
 
-    # Impossible de garantir la séparation par client si l'identifiant manque.
+    # The split by client cannot be guaranteed if the identifier is missing.
     if train['id_client'].isna().any():
-        raise ValueError('id_client manquant: pas de validation par client')
+        raise ValueError('missing id_client: no validation by client')
 
-    # La fréquence est une CLASSIFICATION 0/1 ; ni 2 ni NaN ne sont acceptés.
+    # Frequency is a 0/1 CLASSIFICATION; neither 2 nor NaN is accepted.
     if train['nombre_sinistres'].isna().any() or not train['nombre_sinistres'].isin([0, 1]).all():
-        raise ValueError('nombre_sinistres doit etre 0/1 sans NaN')
+        raise ValueError('nombre_sinistres must be 0/1 without NaN')
 
-    # Garde-fou contre des fichiers vides ou trop petits.
+    # Safeguard against empty or too small files.
     if len(train) < 100 or len(test) < 1:
-        raise ValueError('Taille de donnees insuffisante')
+        raise ValueError('Insufficient data size')
 
-    # Les colonnes de description communes doivent correspondre entre Train et Test.
+    # The shared descriptive columns must match between Train and Test.
     shared = set(train) - {
         'id_client', 'id_vehicule', 'id_contrat',
         'nombre_sinistres', 'montant_sinistre',
     }
     if shared != set(test):
-        raise ValueError(f'Schema Train/Test different : {sorted(shared ^ set(test))}')
+        raise ValueError(f'Train/Test schemas differ: {sorted(shared ^ set(test))}')
 
-    # On ne supprime aucune observation ; on réinitialise seulement l'index Pandas.
+    # No observation is removed; only the Pandas index is reset.
     return train.reset_index(drop=True), test.reset_index(drop=True)
 
 
 # =============================================================================
-# 3 — FEATURE ENGINEERING (MÊME TRANSFORMATION POUR TRAIN ET TEST)
+# 3 — FEATURE ENGINEERING (SAME TRANSFORMATION FOR TRAIN AND TEST)
 # =============================================================================
 
 def make_features(df):
-    """Ajoute des informations métier sans apprendre de statistiques globales.
+    """Add business features without learning global statistics.
 
-    Toutes les opérations ici s'appliquent indépendamment à chaque ligne :
-    pas de médiane calculée sur tout le dataset avant validation.
-    Les imputations apprises sur Train viendront dans le pipeline.
+    All operations here apply to each row independently:
+    no median is computed on the whole dataset before validation.
+    Imputations learned on Train come later, in the pipeline.
     """
-    d = df.copy()  # Préserver le DataFrame brut.
+    d = df.copy()  # Keep the raw DataFrame unchanged.
 
-    # Nettoyer les espaces superflus dans toutes les colonnes texte.
+    # Strip extra spaces in all text columns.
     for col in d.select_dtypes(include=['object', 'string']).columns:
         d[col] = d[col].astype('string').str.strip()
 
-    # Standardiser YES/NO et identifier la présence d'un second conducteur.
+    # Standardise YES/NO and detect whether there is a second driver.
     d['conducteur2'] = d['conducteur2'].str.upper().str.strip()
     present = d['conducteur2'].eq('YES').fillna(False)
     absent = d['conducteur2'].eq('NO').fillna(False)
 
-    # « Aucun » = pas de second conducteur ; « Inconnu » = donnée manquante.
+    # "Aucun" (none) = no second driver; "Inconnu" (unknown) = missing data.
     d.loc[absent, 'sex_conducteur2'] = 'Aucun'
     d['sex_conducteur2'] = d['sex_conducteur2'].fillna('Inconnu')
 
-    # Même nettoyage du permis pour les conducteurs 1 et 2.
+    # Same driving licence cleaning for drivers 1 and 2.
     for k in (1, 2):
-        col = f'anciennete_permis{k}'  # Exemple : anciennete_permis1.
-        age = f'age_conducteur{k}'     # Exemple : age_conducteur1.
+        col = f'anciennete_permis{k}'  # Example: anciennete_permis1.
+        age = f'age_conducteur{k}'     # Example: age_conducteur1.
 
-        # La valeur 111 est suspecte : on mémorise sa présence avant suppression.
+        # The value 111 is suspicious: flag it before removing it.
         d[col + '_code111'] = d[col].eq(111).astype('int8')
         d[col] = d[col].replace(111, np.nan)
 
-        # Si âge - ancienneté < 15, l'âge estimé d'obtention est suspect.
+        # If age - seniority < 15, the estimated licensing age is suspicious.
         bad = d[col].notna() & (d[age] - d[col] < 15)
         if k == 2:
-            bad &= present  # Ne contrôler le permis 2 que si conducteur 2 existe.
+            bad &= present  # Only check licence 2 if driver 2 exists.
         d[f'permis{k}_incoherent'] = bad.astype('int8')
         d.loc[bad, col] = np.nan
 
-        # Nouvelle feature : âge estimé d'obtention du permis.
-        # Pour le conducteur 2 absent, le résultat n'a pas de sens => NaN.
+        # New feature: estimated age when the licence was obtained.
+        # Without a second driver the result is meaningless => NaN.
         d[f'age_obtention_permis{k}'] = (
             (d[age] - d[col]).where(present) if k == 2 else (d[age] - d[col])
         )
 
-    # Transformer la présence du conducteur 2 en nombre 0/1.
+    # Turn the presence of driver 2 into a 0/1 number.
     d['conducteur2_present'] = present.astype('int8')
 
-    # Différence d'âge en valeur absolue ; NaN si pas de 2e conducteur.
+    # Absolute age difference; NaN if there is no second driver.
     d['ecart_age_conducteurs'] = (
         d['age_conducteur1'] - d['age_conducteur2']
     ).abs().where(present)
 
-    # Puissance DIN par tonne (si poids en kilogrammes).
-    # Les zéros au dénominateur deviennent NaN pour éviter une division par zéro.
+    # DIN power per tonne (if the weight is in kilograms).
+    # Zero denominators become NaN to avoid division by zero.
     d['rapport_puissance_poids'] = (
         1000 * d['din_vehicule'] / d['poids_vehicule'].replace(0, np.nan)
     )
@@ -254,43 +254,43 @@ def make_features(df):
         d['prix_vehicule'] / d['din_vehicule'].replace(0, np.nan)
     )
 
-    # Les codes sont géographiques (probablement codes INSEE, pas simplement CP).
+    # The codes are geographic (probably INSEE codes, not just postal codes).
     cp = d['code_postal'].astype('string').str.upper().str.strip().str.replace(
         r'\.0$', '', regex=True
     )
-    # Compléter les codes numériques courts : « 1001 » devient « 01001 ».
+    # Pad short numeric codes: "1001" becomes "01001".
     cp = cp.where(
         ~(cp.str.isnumeric().fillna(False) & cp.str.len().lt(5)),
         cp.str.zfill(5),
     )
-    dept = cp.str[:2]  # Métropole : deux premiers caractères, dont 2A/2B.
+    dept = cp.str[:2]  # Mainland France: first two characters, including 2A/2B.
     overseas = cp.str.startswith(('97', '98'), na=False)
-    # Outre-mer : trois premiers caractères (971, 972, ...).
+    # Overseas: first three characters (971, 972, ...).
     d['departement'] = dept.mask(overseas, cp.str[:3]).fillna('Inconnu')
 
-    # Clé catégorielle véhicule ; ex. « RENAULT|CLIO ».
+    # Categorical vehicle key, e.g. "RENAULT|CLIO".
     d['marque_modele'] = (
         d['marque_vehicule'].fillna('Inconnu').str.upper() + '|'
         + d['modele_vehicule'].fillna('Inconnu').str.upper()
     )
 
-    # Âge minimum des conducteurs du contrat.
-    # Sans 2e conducteur, utiliser l'âge du conducteur 1.
+    # Minimum age of the drivers on the contract.
+    # Without a second driver, use the age of driver 1.
     d['age_min_conducteurs'] = np.where(
         present,
         np.minimum(d['age_conducteur1'], d['age_conducteur2']),
         d['age_conducteur1'],
     )
 
-    # Ancienneté minimum des permis présents.
-    # np.fmin ignore un NaN quand l'autre valeur existe.
+    # Minimum seniority of the existing licences.
+    # np.fmin ignores a NaN when the other value exists.
     d['anciennete_min_permis'] = np.where(
         present,
         np.fmin(d['anciennete_permis1'], d['anciennete_permis2']),
         d['anciennete_permis1'],
     )
 
-    # Autres candidats : véhicule ancien, transformation de prix, ratios, interactions.
+    # Other candidates: old vehicle, price transform, ratios, interactions.
     d['age_vehicule_collection'] = d['anciennete_vehicule'].ge(30).astype('int8')
     d['log_prix_vehicule'] = np.log1p(d['prix_vehicule'].where(d['prix_vehicule'].ge(0)))
     d['prix_par_poids'] = d['prix_vehicule'] / d['poids_vehicule'].replace(0, np.nan)
@@ -298,24 +298,24 @@ def make_features(df):
     d['age1_x_din'] = d['age_conducteur1'] * d['din_vehicule']
     d['duree_par_info'] = d['duree_contrat'] / d['anciennete_info'].replace(0, np.nan)
 
-    # XGBoost/pipeline gèrent les NaN, mais pas les infinis.
+    # XGBoost and the pipeline handle NaN, but not infinite values.
     return d.replace([np.inf, -np.inf], np.nan)
 
 
 def x_for(df, features):
-    """Choisit l'un des quatre groupes de features à évaluer.
+    """Select one of the four feature groups to evaluate.
 
-    « base » : seulement les 26 colonnes explicatives d'origine.
-    « selection », « complet », « etendu » : ajout progressif de candidats.
+    "base": only the 26 original explanatory columns.
+    "selection", "complet", "etendu": candidates added progressively.
     """
     x = df.drop(columns=EXCLUDE, errors='ignore').copy()
 
-    # On retire toutes les nouvelles features non prévues pour le groupe choisi.
+    # Remove all new features that are not part of the chosen group.
     unused = set(SELECTED + EXTRA + EXTENDED) - set(FEATURE_SETS[features])
     x = x.drop(columns=list(unused), errors='ignore')
 
-    # Les colonnes catégorielles sont converties en objet/NaN compatible avec
-    # SimpleImputer + OneHotEncoder. Cela ne change pas les valeurs apprises.
+    # Categorical columns are converted to object/NaN, compatible with
+    # SimpleImputer + OneHotEncoder. This does not change the learned values.
     for c in x.select_dtypes(exclude='number').columns:
         x[c] = x[c].astype('object').where(x[c].notna(), np.nan)
 
@@ -323,28 +323,28 @@ def x_for(df, features):
 
 
 # =============================================================================
-# 4 — CONSTRUIRE UN PIPELINE DE PRÉTRAITEMENT ET XGBOOST
+# 4 — BUILDING A PREPROCESSING AND XGBOOST PIPELINE
 # =============================================================================
 
 def preprocessor(x, min_frequency, max_categories):
-    """Prépare les deux sortes de colonnes avant l'apprentissage.
+    """Prepare both kinds of columns before training.
 
-    Numériques   : médiane + indicateur de valeur manquante.
-    Catégorielles: catégorie « Inconnu » + encodage One-Hot.
-    Le fit de ces transformations n'a lieu que sur les lignes d'entraînement
-    du fold grâce à Pipeline : la validation ne fuit pas dans les médianes.
+    Numeric    : median + missing value indicator.
+    Categorical: "Inconnu" (unknown) category + One-Hot encoding.
+    Thanks to Pipeline, these transforms are fitted only on the training rows
+    of the fold: validation data does not leak into the medians.
     """
     numeric = x.select_dtypes(include='number').columns.tolist()
     categorical = x.select_dtypes(exclude='number').columns.tolist()
 
     return ColumnTransformer([
-        # Ex. NaN d'ancienneté -> médiane du Train de ce fold.
+        # E.g. missing seniority -> median of this fold's training rows.
         ('num', SimpleImputer(
             strategy='median',
             add_indicator=True,
             keep_empty_features=True,
         ), numeric),
-        # Ex. « DIESEL » -> colonne binaire DIESEL=1, autres=0.
+        # E.g. "DIESEL" -> binary column DIESEL=1, others=0.
         ('cat', Pipeline([
             ('fill', SimpleImputer(
                 strategy='constant', fill_value='Inconnu', keep_empty_features=True,
@@ -359,22 +359,22 @@ def preprocessor(x, min_frequency, max_categories):
 
 
 def make_model(x, params, threads, seed):
-    """Assemble PRÉTRAITEMENT + CLASSIFIEUR dans un seul Pipeline.
+    """Assemble PREPROCESSING + CLASSIFIER in a single Pipeline.
 
-    model.fit(X, y) apprend le prétraitement ET XGBoost sur X et y.
-    model.predict_proba(X) retourne P(Y=0) et P(Y=1).
+    model.fit(X, y) fits both the preprocessing AND XGBoost on X and y.
+    model.predict_proba(X) returns P(Y=0) and P(Y=1).
     """
-    # Ces deux paramètres concernent le One-Hot, pas XGBoost.
+    # These two parameters are for One-Hot, not XGBoost.
     p = {k: v for k, v in params.items() if k not in ('min_frequency', 'max_categories')}
 
     clf = XGBClassifier(
-        **p,                         # Paramètres optimisés (arbres, profondeur, etc.).
-        objective='binary:logistic',# Classification binaire avec probabilités.
-        eval_metric='logloss',      # Fonction d'évaluation interne du classifieur.
-        tree_method='hist',         # Construction rapide des arbres par histogrammes.
-        random_state=seed,          # Reproductibilité.
-        n_jobs=threads,             # Nombre de threads CPU.
-        scale_pos_weight=1.0,       # Ne pas rééquilibrer artificiellement la cible.
+        **p,                         # Optimised parameters (trees, depth, etc.).
+        objective='binary:logistic',# Binary classification with probabilities.
+        eval_metric='logloss',      # Internal evaluation function of the classifier.
+        tree_method='hist',         # Fast histogram-based tree construction.
+        random_state=seed,          # Reproducibility.
+        n_jobs=threads,             # Number of CPU threads.
+        scale_pos_weight=1.0,       # Do not artificially rebalance the target.
     )
 
     return Pipeline([
@@ -384,74 +384,74 @@ def make_model(x, params, threads, seed):
 
 
 # =============================================================================
-# 5 — CRÉER DES ENSEMBLES INDÉPENDANTS PAR CLIENT
+# 5 — CREATING SETS THAT ARE INDEPENDENT BY CLIENT
 # =============================================================================
 
 def holdout_indices(train, seed):
-    """Réserve environ 20 % de train.csv comme test interne indépendant.
+    """Hold out about 20% of train.csv as an independent internal test set.
 
-    IMPORTANT : deux contrats du même client ne sont jamais des deux côtés.
-    Le holdout est utilisé seulement APRÈS la sélection des hyperparamètres.
+    IMPORTANT: two contracts of the same client are never on both sides.
+    The holdout is only used AFTER the hyperparameters have been selected.
     """
     y = train['nombre_sinistres'].astype(int)
     groups = train['id_client']
 
     cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
-    dev, hold = next(cv.split(train, y, groups))  # Premier des cinq découpages.
+    dev, hold = next(cv.split(train, y, groups))  # First of the five splits.
 
-    # Contrôle : aucun identifiant client commun aux deux côtés.
+    # Check: no client identifier shared between the two sides.
     if set(groups.iloc[dev]) & set(groups.iloc[hold]):
-        raise AssertionError('Fuite de client dans holdout')
+        raise AssertionError('Client leakage in holdout')
 
-    # ROC-AUC/PR-AUC nécessitent une représentation des deux classes.
+    # ROC-AUC/PR-AUC require both classes to be represented.
     if y.iloc[dev].nunique() < 2 or y.iloc[hold].nunique() < 2:
-        raise ValueError('Repartition sans deux classes')
+        raise ValueError('Split without both classes')
 
     return dev, hold
 
 
 def client_folds(y, groups, n, seed):
-    """Découpe le développement en n folds : chacun sert une fois de validation.
+    """Split the development set into n folds: each is used once for validation.
 
-    Exemple n=5 : 4/5 servent à entraîner, 1/5 à valider, à chaque tour.
-    On garde tous les contrats d'un même client dans un seul côté du tour.
+    Example n=5: 4/5 are used for training, 1/5 for validation, at each round.
+    All contracts of a client stay on the same side of a round.
     """
     cv = StratifiedGroupKFold(n_splits=n, shuffle=True, random_state=seed)
     splits = list(cv.split(np.zeros(len(y)), y, groups))
 
     for tr, va in splits:
         if set(groups.iloc[tr]) & set(groups.iloc[va]):
-            raise AssertionError('Fuite client dans cross validation')
+            raise AssertionError('Client leakage in cross validation')
         if pd.Series(y).iloc[tr].nunique() < 2 or pd.Series(y).iloc[va].nunique() < 2:
-            raise ValueError('Fold mono-classe, reduire --folds')
+            raise ValueError('Single-class fold, reduce --folds')
 
     return splits
 
 
 def cv_pred(x, y, splits, params, threads, seed):
-    """Produit une prédiction OOF pour chaque contrat du développement.
+    """Produce one OOF prediction for each development contract.
 
-    OOF = Out-Of-Fold : la prédiction d'un contrat vient toujours d'un modèle
-    qui n'a pas été entraîné avec ce contrat.
+    OOF = Out-Of-Fold: the prediction of a contract always comes from a model
+    that was not trained on this contract.
 
-    Retour : (toutes_les_probabilites, logloss_OOF, dispersion_entre_folds).
+    Returns: (all_probabilities, OOF_logloss, spread_between_folds).
     """
-    result = np.full(len(y), np.nan)  # Une case vide par contrat de développement.
-    per_fold = []                     # Log Loss calculée sur chaque fold séparément.
+    result = np.full(len(y), np.nan)  # One empty slot per development contract.
+    per_fold = []                     # Log Loss computed on each fold separately.
 
     for a, b in splits:
         model = make_model(x, params, threads, seed)
-        model.fit(x.iloc[a], y.iloc[a])       # APPRENDRE sur les lignes a.
-        p = model.predict_proba(x.iloc[b])[:, 1]  # PRÉDIRE P(sinistre) sur les lignes b.
-        result[b] = p                        # Enregistrer la prédiction à la bonne place.
+        model.fit(x.iloc[a], y.iloc[a])       # TRAIN on rows a.
+        p = model.predict_proba(x.iloc[b])[:, 1]  # PREDICT P(claim) on rows b.
+        result[b] = p                        # Store the prediction in the right place.
         per_fold.append(log_loss(y.iloc[b], p, labels=[0, 1]))
 
-    # Chaque contrat doit avoir été prédit hors apprentissage exactement une fois.
+    # Each contract must have been predicted out of training exactly once.
     if not np.isfinite(result).all():
-        raise ValueError('Probabilites OOF incompletes')
+        raise ValueError('Incomplete OOF probabilities')
 
-    # Le score global agrège TOUS les contrats, sans donner le même poids à
-    # deux folds de tailles différentes. Plus la Log Loss est petite, mieux c'est.
+    # The global score aggregates ALL contracts, without giving the same weight
+    # to two folds of different sizes. The lower the Log Loss, the better.
     return (
         result,
         float(log_loss(y, result, labels=[0, 1])),
@@ -460,25 +460,25 @@ def cv_pred(x, y, splits, params, threads, seed):
 
 
 def baseline_oof(y, splits):
-    """Référence simple : prédire uniquement le taux moyen de sinistres du fold Train.
+    """Simple reference: only predict the mean claim rate of the Train fold.
 
-    XGBoost doit battre cette référence pour justifier sa complexité.
+    XGBoost must beat this reference to justify its complexity.
     """
     result = np.full(len(y), np.nan)
     for a, b in splits:
-        result[b] = float(y.iloc[a].mean())  # Ex. prédire 5,8 % pour tous les contrats.
+        result[b] = float(y.iloc[a].mean())  # E.g. predict 5.8% for all contracts.
     return result
 
 
 # =============================================================================
-# 6 — OPTUNA : ESSAYER PLUSIEURS CONFIGURATIONS DE XGBOOST
+# 6 — OPTUNA: TRYING SEVERAL XGBOOST CONFIGURATIONS
 # =============================================================================
 
 def param_search(trial):
-    """Définit les plages d'hyperparamètres autorisées pour un essai Optuna.
+    """Define the hyperparameter ranges allowed for an Optuna trial.
 
-    Optuna propose une configuration, cv_pred mesure sa Log Loss ; Optuna
-    utilise les résultats des essais passés pour en proposer de nouveaux.
+    Optuna proposes a configuration, cv_pred measures its Log Loss; Optuna
+    uses the results of past trials to propose new ones.
     """
     return {
         'n_estimators': trial.suggest_int('n_estimators', 150, 950, step=50),
@@ -496,15 +496,15 @@ def param_search(trial):
 
 
 # =============================================================================
-# 7 — CALIBRATION : AJUSTER LES PROBABILITÉS SI NÉCESSAIRE
+# 7 — CALIBRATION: ADJUSTING THE PROBABILITIES IF NEEDED
 # =============================================================================
 
 def fit_calibrator(kind, p, y):
-    """Entraîne un calibrateur sur des probabilités et les vraies réponses.
+    """Train a calibrator on probabilities and the true answers.
 
-    - sigmoid  : régression logistique sur le logit(p).
-    - isotonic : transformation croissante flexible.
-    - aucune  : ne rien entraîner.
+    - sigmoid  : logistic regression on logit(p).
+    - isotonic : flexible increasing transformation.
+    - aucune   : (none) train nothing.
     """
     if kind == 'sigmoid':
         fit = LogisticRegression(C=5.0, max_iter=1000)
@@ -520,43 +520,43 @@ def fit_calibrator(kind, p, y):
 
 
 def apply_calibrator(kind, cal, p):
-    """Applique au tableau de probabilités un calibrateur déjà entraîné."""
+    """Apply an already trained calibrator to the array of probabilities."""
     if kind == 'sigmoid':
         return cal.predict_proba(logit(np.clip(p, 1e-6, 1-1e-6)).reshape(-1, 1))[:, 1]
     if kind == 'isotonic':
         return cal.predict(p)
-    return p  # Type « aucune » : ne change PAS la probabilité.
+    return p  # Type "aucune" (none): does NOT change the probability.
 
 
 def crossfit_calibration(raw, y, splits, kind):
-    """Compare la calibration sur des prédictions OOF du développement.
+    """Compare calibrations on the OOF predictions of the development set.
 
-    Chaque calibrateur est ajusté sur les probabilités du reste des folds,
-    puis appliqué au fold tenu de côté : limite l'optimisme de calibration.
+    Each calibrator is fitted on the probabilities of the other folds,
+    then applied to the held-out fold: this limits calibration optimism.
     """
     if kind == 'aucune':
-        return raw  # Calibration absente : conserver les probabilités brutes.
+        return raw  # No calibration: keep the raw probabilities.
 
     out = np.full(len(raw), np.nan)
     for a, b in splits:
         cal = fit_calibrator(kind, raw[a], y.iloc[a])
         out[b] = apply_calibrator(kind, cal, raw[b])
 
-    # Évite log(0) lors du calcul de la Log Loss.
+    # Avoid log(0) when computing the Log Loss.
     return np.clip(out, 1e-6, 1-1e-6)
 
 
 # =============================================================================
-# 8 — MÉTRIQUES ET FICHIERS DE SORTIE
+# 8 — METRICS AND OUTPUT FILES
 # =============================================================================
 
 def report_metrics(name, y, p):
-    """Calcule les principaux scores de fréquence sur des données étiquetées.
+    """Compute the main frequency scores on labelled data.
 
-    - ROC-AUC : classe-t-on bien les contrats les plus risqués ? (plus grand = mieux)
-    - PR-AUC  : qualité du classement des sinistres rares (plus grand = mieux)
-    - Log Loss : qualité des probabilités (plus petit = mieux)
-    - Brier    : erreur quadratique des probabilités (plus petit = mieux)
+    - ROC-AUC  : are the riskiest contracts ranked well? (higher = better)
+    - PR-AUC   : ranking quality for rare claims (higher = better)
+    - Log Loss : quality of the probabilities (lower = better)
+    - Brier    : squared error of the probabilities (lower = better)
     """
     return {
         'ensemble': name,
@@ -572,96 +572,96 @@ def report_metrics(name, y, p):
 
 
 def emit_json(filepath, obj):
-    """Sauvegarde un petit rapport d'exécution au format JSON lisible."""
+    """Save a small run report in readable JSON format."""
     Path(filepath).write_text(
         json.dumps(obj, ensure_ascii=False, indent=2, default=str), encoding='utf-8'
     )
 
 
 def args_parser():
-    """Récupère les réglages définis par l'utilisateur dans le terminal."""
+    """Read the settings given by the user on the command line."""
     p = argparse.ArgumentParser(
-        description='Frequence XGBoost v2 : optimisation groupée et calibration'
+        description='Frequency XGBoost v2: grouped optimisation and calibration'
     )
     p.add_argument('--train', type=Path, default=Path('data/train.csv'))
     p.add_argument('--test', type=Path, default=Path('data/test.csv'))
     p.add_argument('--output', type=Path, default=Path('resultats_frequence_v2'))
-    p.add_argument('--trials', type=int, default=60)  # Nombre d'essais Optuna.
-    p.add_argument('--folds', type=int, default=4)   # Nombre de folds de validation.
-    p.add_argument('--threads', type=int, default=4) # Threads processeur autorisés.
-    p.add_argument('--seed', type=int, default=42)   # Graine de reproductibilité.
+    p.add_argument('--trials', type=int, default=60)  # Number of Optuna trials.
+    p.add_argument('--folds', type=int, default=4)   # Number of validation folds.
+    p.add_argument('--threads', type=int, default=4) # Allowed processor threads.
+    p.add_argument('--seed', type=int, default=42)   # Reproducibility seed.
     p.add_argument(
         '--importance', action='store_true',
-        help='Importance par permutation (long)',
+        help='Permutation importance (slow)',
     )
     return p.parse_args()
 
 
 # =============================================================================
-# 9 — MAIN : TOUT LE DÉROULEMENT DE L'EXPÉRIENCE
+# 9 — MAIN: THE WHOLE EXPERIMENT WORKFLOW
 # =============================================================================
 
 def main(args):
-    """Orchestre la sélection, l'évaluation et la production finale.
+    """Orchestrate the selection, evaluation and final production.
 
-    Comprendre main() revient à comprendre la logique statistique du projet.
-    Les étapes 9.1 à 9.8 suivent exactement l'ordre du script V2 initial.
+    Understanding main() means understanding the statistical logic of the project.
+    Steps 9.1 to 9.8 follow exactly the order of the initial V2 script.
     """
 
     # -------------------------------------------------------------------------
-    # 9.1 — Initialisation : arguments, lecture, cible, découpage indépendant
+    # 9.1 — Initialisation: arguments, reading, target, independent split
     # -------------------------------------------------------------------------
     if args.trials < 0 or args.folds < 2 or args.threads < 1:
-        raise ValueError('trials>=0, folds>=2 et threads>=1')
+        raise ValueError('trials>=0, folds>=2 and threads>=1')
 
-    optuna.logging.set_verbosity(optuna.logging.WARNING)  # Moins de logs Optuna.
-    args.output.mkdir(parents=True, exist_ok=True)        # Créer le dossier de sortie.
+    optuna.logging.set_verbosity(optuna.logging.WARNING)  # Fewer Optuna logs.
+    args.output.mkdir(parents=True, exist_ok=True)        # Create the output folder.
 
     train, test = read_data(args.train, args.test)
-    y = train['nombre_sinistres'].astype(int)  # La réponse que l'on veut apprendre.
-    groups = train['id_client']               # Servira uniquement aux découpages.
+    y = train['nombre_sinistres'].astype(int)  # The answer we want to learn.
+    groups = train['id_client']               # Only used for the splits.
 
-    # Réserver ~20 % des contrats en Holdout (intouchable pendant Optuna).
+    # Hold out ~20% of the contracts (untouchable during Optuna).
     dev_i, hold_i = holdout_indices(train, args.seed)
 
-    # y_dev et y_hold gardent chacun les réponses correspondant à leurs indices.
+    # y_dev and y_hold each keep the answers matching their indices.
     y_dev = y.iloc[dev_i].reset_index(drop=True)
     y_hold = y.iloc[hold_i].reset_index(drop=True)
     g_dev = groups.iloc[dev_i].reset_index(drop=True)
 
-    # Construire les folds du DÉVELOPPEMENT (et non du test interne).
+    # Build the DEVELOPMENT folds (not the internal test).
     splits = client_folds(y_dev, g_dev, args.folds, args.seed + 1)
 
-    # Création de variables SANS statistiques apprises sur l'ensemble du dataset.
+    # Variable creation WITHOUT statistics learned on the whole dataset.
     enriched = make_features(train)
     external = make_features(test)
 
-    # Préparer les quatre versions des données pour toutes les comparaisons.
+    # Prepare the four versions of the data for all comparisons.
     views = {name: x_for(enriched, name) for name in FEATURE_SETS}
     external_views = {name: x_for(external, name) for name in FEATURE_SETS}
 
-    # Même ensemble ET même ordre de colonnes entre Train et Test externe.
+    # Same set AND same order of columns between Train and external Test.
     for name in views:
         if not views[name].columns.equals(external_views[name].columns):
-            raise ValueError(f'Schema Train/Test inconsistent pour {name}')
+            raise ValueError(f'Inconsistent Train/Test schema for {name}')
 
     # -------------------------------------------------------------------------
-    # 9.2 — Baseline : prédire le taux moyen de sinistres par fold
+    # 9.2 — Baseline: predict the mean claim rate per fold
     # -------------------------------------------------------------------------
     baseline = baseline_oof(y_dev, splits)
     baseline_score = float(log_loss(y_dev, baseline, labels=[0, 1]))
 
     print(
-        f'Frequence : train={len(train)}, dev={len(dev_i)}, '
-        f'holdout={len(hold_i)}, sinistres={int(y.sum())}',
+        f'Frequency: train={len(train)}, dev={len(dev_i)}, '
+        f'holdout={len(hold_i)}, claims={int(y.sum())}',
         flush=True,
     )
-    print(f'Baseline frequence CV logloss={baseline_score:.6f}', flush=True)
+    print(f'Frequency baseline CV logloss={baseline_score:.6f}', flush=True)
 
     # -------------------------------------------------------------------------
-    # 9.3 — Comparaison des 4 jeux de variables avec les MÊMES paramètres XGB
+    # 9.3 — Comparison of the 4 variable sets with the SAME XGB parameters
     # -------------------------------------------------------------------------
-    comparisons = []  # Enregistre : groupe, nombre de variables, Log Loss, dispersion.
+    comparisons = []  # Records: group, number of variables, Log Loss, spread.
 
     for name in FEATURE_SETS:
         x = views[name].iloc[dev_i].reset_index(drop=True)
@@ -674,23 +674,23 @@ def main(args):
         })
         print(f'Features {name}: logloss={score:.6f} (+/- {sd:.6f})', flush=True)
 
-    # Enregistrer les quatre scores, du meilleur au moins bon.
+    # Save the four scores, from best to worst.
     pd.DataFrame(comparisons).sort_values('cv_logloss').to_csv(
         args.output / 'comparaison_features.csv', index=False
     )
 
-    # Ne conserver que les DEUX meilleurs ensembles pour la recherche Optuna.
+    # Only keep the TWO best sets for the Optuna search.
     leaders = sorted(comparisons, key=lambda r: r['cv_logloss'])[:2]
     candidates = [v['features'] for v in leaders]
 
-    # Si Optuna n'améliore pas la référence, conserver la meilleure configuration.
+    # If Optuna does not improve the reference, keep the best configuration.
     best = min(comparisons, key=lambda r: r['cv_logloss'])
     chosen = best['features']
     params = DEFAULT.copy()
     best_score = float(best['cv_logloss'])
 
     # -------------------------------------------------------------------------
-    # 9.4 — Optimisation Optuna, uniquement sur le DÉVELOPPEMENT
+    # 9.4 — Optuna optimisation, on the DEVELOPMENT set only
     # -------------------------------------------------------------------------
     if args.trials:
         study = optuna.create_study(
@@ -699,84 +699,84 @@ def main(args):
         )
 
         def objective(trial):
-            """Un essai Optuna : proposer des paramètres puis mesurer leur Log Loss."""
+            """One Optuna trial: propose parameters then measure their Log Loss."""
             feature = trial.suggest_categorical('features', candidates)
             cfg = param_search(trial)
             x = views[feature].iloc[dev_i].reset_index(drop=True)
             _, score, _ = cv_pred(x, y_dev, splits, cfg, args.threads, args.seed)
             print(
-                f'Optuna frequence {trial.number+1}/{args.trials}: '
+                f'Optuna frequency {trial.number+1}/{args.trials}: '
                 f'features={feature}, logloss={score:.6f}',
                 flush=True,
             )
-            return score  # Valeur qu'Optuna cherche à MINIMISER.
+            return score  # Value that Optuna tries to MINIMISE.
 
-        # Une étude contient plusieurs essais ; chaque essai fait n folds.
+        # A study contains several trials; each trial runs n folds.
         study.optimize(objective, n_trials=args.trials, n_jobs=1)
         study.trials_dataframe().to_csv(args.output / 'essais_optuna.csv', index=False)
 
-        # Ne retenir Optuna que s'il bat la meilleure configuration de départ.
+        # Only keep Optuna if it beats the best starting configuration.
         if study.best_value < best_score:
             chosen = study.best_params['features']
             params = {k: v for k, v in study.best_params.items() if k != 'features'}
             best_score = float(study.best_value)
 
-    # Si aucun XGBoost ne fait mieux que prédire le taux moyen, garder le simple.
+    # If no XGBoost beats predicting the mean rate, keep the simple option.
     use_constant = best_score >= baseline_score
 
-    # Construire les X du groupe gagnant, pour développement et test interne.
+    # Build the X of the winning group, for development and internal test.
     x_dev = views[chosen].iloc[dev_i].reset_index(drop=True)
     x_hold = views[chosen].iloc[hold_i].reset_index(drop=True)
     print(
-        'Configuration retenue :', chosen,
-        'baseline choisie=', use_constant,
+        'Selected configuration:', chosen,
+        'baseline chosen=', use_constant,
         'logloss CV=', round(min(best_score, baseline_score), 6),
         flush=True,
     )
 
     # -------------------------------------------------------------------------
-    # 9.5 — Choisir (ou non) la calibration et prédire le test interne
+    # 9.5 — Choose (or not) a calibration and predict the internal test
     # -------------------------------------------------------------------------
     calibration_scores = {}
     calibration = 'aucune'
     calibrator = None
 
     if use_constant:
-        # Cas rare : modèle constant vainqueur ; pas de XGBoost à calibrer.
+        # Rare case: the constant model wins; no XGBoost to calibrate.
         oof = baseline
         p_hold = np.full(len(hold_i), float(y_dev.mean()))
     else:
-        # Obtenir des probabilités OOF de développement avec le modèle gagnant.
+        # Get development OOF probabilities with the winning model.
         oof, _, _ = cv_pred(x_dev, y_dev, splits, params, args.threads, args.seed)
 
-        # Comparer : brut / sigmoïde / isotonique, sans toucher au test interne.
+        # Compare: raw / sigmoid / isotonic, without touching the internal test.
         for kind in ['aucune', 'sigmoid', 'isotonic']:
             op = crossfit_calibration(oof, y_dev, splits, kind)
             calibration_scores[kind] = float(log_loss(y_dev, op, labels=[0, 1]))
 
-        # Plus petite Log Loss = meilleure calibration candidate sur développement.
+        # Lowest Log Loss = best candidate calibration on development.
         calibration = min(calibration_scores, key=calibration_scores.get)
 
-        # Si le gain est < 0.00005, conserver les probabilités brutes.
+        # If the gain is < 0.00005, keep the raw probabilities.
         if (
             calibration != 'aucune'
             and calibration_scores['aucune'] - calibration_scores[calibration] < 0.00005
         ):
             calibration = 'aucune'
 
-        # Réentraîner UN modèle sur tout le développement.
+        # Retrain ONE model on the whole development set.
         dev_model = make_model(x_dev, params, args.threads, args.seed)
         dev_model.fit(x_dev, y_dev)
 
-        # PRÉDICTION sur le Holdout : il n'a jamais servi à entraîner ce modèle.
+        # PREDICTION on the Holdout: it was never used to train this model.
         raw_hold = dev_model.predict_proba(x_hold)[:, 1]
 
-        # Ajuster le calibrateur sur les OOF du développement puis l'appliquer.
+        # Fit the calibrator on the development OOF then apply it.
         calibrator = fit_calibrator(calibration, oof, y_dev)
         p_hold = apply_calibrator(calibration, calibrator, raw_hold)
 
-    # Sauvegarder les prédictions de développement hors entraînement.
-    # IMPORTANT pour l'évaluation du coût attendu avec le modèle montant.
+    # Save the out-of-training development predictions.
+    # IMPORTANT to evaluate the expected cost with the claim amount model.
     calibrated_development_oof = (
         baseline if use_constant
         else crossfit_calibration(oof, y_dev, splits, calibration)
@@ -788,11 +788,11 @@ def main(args):
     }).to_csv(args.output / 'predictions_developpement_oof.csv', index=False)
 
     # -------------------------------------------------------------------------
-    # 9.6 — ÉVALUER le test interne : il n'a servi à AUCUN réglage du modèle
+    # 9.6 — EVALUATE the internal test: it was used for NO model setting
     # -------------------------------------------------------------------------
     p_hold = np.clip(p_hold, 1e-6, 1-1e-6)
 
-    # Comparer le modèle sélectionné à une prédiction constante de prévalence.
+    # Compare the selected model with a constant prevalence prediction.
     rows = [
         report_metrics('modele_retenu', y_hold, p_hold),
         report_metrics('baseline_prevalence_dev', y_hold, np.full(len(hold_i), y_dev.mean())),
@@ -800,15 +800,15 @@ def main(args):
     pd.DataFrame(rows).to_csv(args.output / 'evaluation_holdout.csv', index=False)
     print(pd.DataFrame(rows).round(6).to_string(index=False), flush=True)
 
-    # Garder les index, prédictions et vraies réponses du test interne.
+    # Keep the indices, predictions and true answers of the internal test.
     pd.DataFrame({
         'INDEX': train.iloc[hold_i]['index'].to_numpy(),
         'reel': y_hold.to_numpy(),
         'pred': p_hold,
     }).to_csv(args.output / 'predictions_holdout.csv', index=False)
 
-    # Importance facultative et lente : mélanger une variable à la fois,
-    # puis mesurer combien la Log Loss se dégrade.
+    # Optional and slow importance: shuffle one variable at a time,
+    # then measure how much the Log Loss degrades.
     if args.importance and not use_constant:
         perm = permutation_importance(
             dev_model, x_hold, y_hold,
@@ -824,27 +824,27 @@ def main(args):
         )
 
     # -------------------------------------------------------------------------
-    # 9.7 — PRODUIRE le modèle final sur les 50 000 contrats étiquetés
+    # 9.7 — PRODUCE the final model on the 50,000 labelled contracts
     # -------------------------------------------------------------------------
     final_model = None
     final_calibrator = None
 
     if use_constant:
-        # Même baseline, mais recalculée sur les 50 000 contrats étiquetés.
+        # Same baseline, but recomputed on the 50,000 labelled contracts.
         p_external = np.full(len(test), float(y.mean()))
     else:
-        # Toutes les lignes du Train, avec le même groupe de features retenu.
+        # All Train rows, with the same selected feature group.
         x_all = views[chosen].reset_index(drop=True)
         x_external = external_views[chosen].reindex(columns=x_all.columns)
 
-        # Nouveau XGBoost entraîné sur TOUT le train étiqueté.
+        # New XGBoost trained on ALL the labelled train data.
         final_model = make_model(x_all, params, args.threads, args.seed)
         final_model.fit(x_all, y)
 
-        # Test.csv : 50 000 lignes sans les réponses, donc pas de score ici.
+        # Test.csv: 50,000 rows without answers, so no score here.
         p_external = final_model.predict_proba(x_external)[:, 1]
 
-        # Si calibration choisie, reconstruire un calibrateur sur tout le Train.
+        # If a calibration was chosen, rebuild a calibrator on the whole Train.
         if calibration != 'aucune':
             final_splits = client_folds(y, groups, args.folds, args.seed + 1)
             full_oof, _, _ = cv_pred(
@@ -855,12 +855,12 @@ def main(args):
                 calibration, final_calibrator, p_external
             )
 
-    # Éviter les p=0 ou p=1 exactement ; conserver les probabilités valides.
+    # Avoid exact p=0 or p=1; keep valid probabilities.
     p_external = np.clip(p_external, 1e-6, 1-1e-6)
     if len(p_external) != len(test) or not np.isfinite(p_external).all():
-        raise ValueError('Probabilites finales manquantes ou invalides')
+        raise ValueError('Missing or invalid final probabilities')
 
-    # UNE ligne par contrat externe ; aucune multiplication par le montant ici.
+    # ONE row per external contract; no multiplication by the amount here.
     submission = pd.DataFrame({
         'INDEX': test['index'].to_numpy(),
         'pred': p_external,
@@ -868,9 +868,9 @@ def main(args):
     submission.to_csv(args.output / 'soumission_frequence_xgboost.csv', index=False)
 
     # -------------------------------------------------------------------------
-    # 9.8 — SAUVEGARDER le modèle, les décisions et les résultats
+    # 9.8 — SAVE the model, the decisions and the results
     # -------------------------------------------------------------------------
-    # Un joblib contient le pipeline, le calibrateur et les réglages retenus.
+    # One joblib file contains the pipeline, the calibrator and the chosen settings.
     joblib.dump({
         'pipeline': final_model,
         'calibrateur': final_calibrator,
@@ -880,9 +880,9 @@ def main(args):
         'params': params,
     }, args.output / 'modele_frequence.joblib')
 
-    # Ce fichier JSON décrit les résultats pour rendre l'exécution traçable.
+    # This JSON file describes the results to make the run traceable.
     emit_json(args.output / 'rapport_execution.json', {
-        'objectif': 'probabilite de sinistre, pas nombre annuel',
+        'objectif': 'claim probability, not an annual count',
         'train': len(train),
         'test_externe': len(test),
         'dev': len(dev_i),
@@ -896,17 +896,17 @@ def main(args):
         'scores_calibration': calibration_scores,
         'modele_constant': use_constant,
         'test_interne': rows,
-        'validation': 'StratifiedGroupKFold par id_client ; holdout commun avec montant',
+        'validation': 'StratifiedGroupKFold by id_client; holdout shared with claim amount',
         'soumission': str(args.output / 'soumission_frequence_xgboost.csv'),
     })
 
     print(
-        'Fichier frequence :', args.output / 'soumission_frequence_xgboost.csv',
+        'Frequency file:', args.output / 'soumission_frequence_xgboost.csv',
         flush=True,
     )
 
 
-# Quand on exécute ce fichier dans un terminal, Python entre ici.
-# Quand on l'importe depuis un autre script, il NE lance PAS tout l'entraînement.
+# When this file is run in a terminal, Python enters here.
+# When it is imported from another script, it does NOT launch the whole training.
 if __name__ == '__main__':
     main(args_parser())
