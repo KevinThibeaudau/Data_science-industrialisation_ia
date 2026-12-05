@@ -2,13 +2,12 @@
 """Logging of the contracts sent for prediction."""
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 
 import numpy as np
 import pandas as pd
-
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 LOG_FILE = PROJECT_DIR / "monitoring_data" / "predictions.jsonl"
@@ -38,7 +37,7 @@ def sauvegarder_prediction(contract, probability):
     }
 
     enregistrement = {
-        "date_utc": datetime.now(timezone.utc).isoformat(),
+        "date_utc": datetime.now(UTC).isoformat(),
         "modele": "xgboost_frequence_v2_etendu",
         "contrat": donnees,
         "probabilite_sinistre": float(probability),
@@ -48,9 +47,8 @@ def sauvegarder_prediction(contract, probability):
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
 
     # Append a line without overwriting the previous ones.
-    with WRITE_LOCK:
-        with LOG_FILE.open("a", encoding="utf-8") as fichier:
-            fichier.write(
-                json.dumps(enregistrement, ensure_ascii=False)
-                + "\n"
-            )
+    with WRITE_LOCK, LOG_FILE.open("a", encoding="utf-8") as fichier:
+        fichier.write(
+            json.dumps(enregistrement, ensure_ascii=False)
+            + "\n"
+        )

@@ -1,8 +1,9 @@
+name: CI
 
-name: API tests
-
+# Runs on every Pull Request, and again when it is merged into main.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -10,7 +11,8 @@ permissions:
 
 jobs:
   tests:
-    runs-on: windows-latest
+    name: Lint and tests
+    runs-on: ubuntu-latest
 
     steps:
       - name: Check out the code
@@ -31,7 +33,58 @@ jobs:
         run: uv sync --locked
 
       - name: Check code quality
-        run: uv run --no-sync ruff check app/ tests/ claim_amount/
+        run: uv run --no-sync ruff check .
 
       - name: Run the tests
         run: uv run --no-sync python -m pytest -v tests/
+
+  docker:
+    name: Docker image
+    needs: tests # only if the lint and the tests succeed
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write # needed to publish the image
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build -t pricing-api .
+
+      - name: Start the container
+        run: docker run -d --name api -p 8000:8000 pricing-api
+
+      - name: Test the running container
+        run: |
+          url=http://127.0.0.1:8000
+
+          # Wait until the application answers (60 seconds at most)
+          curl --silent --show-error --fail --retry 30 --retry-delay 2 --retry-all-errors "$url/health"
+
+          # A prediction with the example contract of the documentation
+          contract=$(curl --silent --fail "$url/openapi.json" | jq -c '.components.schemas.Contrat.examples[0]')
+          curl --silent --show-error --fail -H "Content-Type: application/json" -d "$contract" "$url/predict_premium"
+
+          # An empty contract must be rejected with a 422
+          status=$(curl --silent -o /dev/null -w '%{http_code}' -H "Content-Type: application/json" -d '{}' "$url/predict_premium")
+          test "$status" = "422"
+
+      - name: Show the container logs
+        if: always() # even after a failure, to understand it
+        run: docker logs api
+
+      - name: Publish the image on the GitHub registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Image names must be lowercase
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "$GITHUB_SHA" latest; do
+            docker tag pricing-api "$image:$tag"
+            docker push "$image:$tag"
+          done

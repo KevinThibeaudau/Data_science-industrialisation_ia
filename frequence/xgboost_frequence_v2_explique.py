@@ -34,7 +34,9 @@ Commands (from the project folder containing data/):
     python xgboost_frequence_v2_explique.py --trials 80 --folds 5 --threads 4
 """
 
-from __future__ import annotations  # Allows, among others, postponed evaluation of annotations.
+from __future__ import (
+    annotations,  # Allows, among others, postponed evaluation of annotations.
+)
 
 # Standard library: command-line arguments, JSON, file paths.
 import argparse
@@ -62,7 +64,6 @@ from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 from xgboost import XGBClassifier
-
 
 # =============================================================================
 # 1 — COLUMNS AND FIXED PARAMETERS
@@ -122,19 +123,19 @@ FEATURE_SETS = {
 
 # First reasonable configuration before the Optuna optimisation.
 # The values are NOT guaranteed to be optimal; they are a starting point.
-DEFAULT = dict(
-    n_estimators=350,          # Number of successive trees.
-    max_depth=3,              # Maximum depth of each tree.
-    learning_rate=0.045,      # Contribution of each new tree.
-    min_child_weight=5,       # Constrains the creation of tree leaves.
-    subsample=0.85,           # Fraction of contracts used per tree.
-    colsample_bytree=0.85,    # Fraction of variables used per tree.
-    reg_lambda=5.0,           # L2 regularisation.
-    reg_alpha=0.0,            # L1 regularisation.
-    gamma=0.0,                # Minimum gain required to allow a split.
-    min_frequency=20,         # Grouping of rare categories (One-Hot).
-    max_categories=70,        # Maximum number of encoded categories.
-)
+DEFAULT = {
+    'n_estimators': 350,          # Number of successive trees.
+    'max_depth': 3,              # Maximum depth of each tree.
+    'learning_rate': 0.045,      # Contribution of each new tree.
+    'min_child_weight': 5,       # Constrains the creation of tree leaves.
+    'subsample': 0.85,           # Fraction of contracts used per tree.
+    'colsample_bytree': 0.85,    # Fraction of variables used per tree.
+    'reg_lambda': 5.0,           # L2 regularisation.
+    'reg_alpha': 0.0,            # L1 regularisation.
+    'gamma': 0.0,                # Minimum gain required to allow a split.
+    'min_frequency': 20,         # Grouping of rare categories (One-Hot).
+    'max_categories': 70,        # Maximum number of encoded categories.
+}
 
 
 # =============================================================================
@@ -641,8 +642,8 @@ def main(args):
     external_views = {name: x_for(external, name) for name in FEATURE_SETS}
 
     # Same set AND same order of columns between Train and external Test.
-    for name in views:
-        if not views[name].columns.equals(external_views[name].columns):
+    for name, view in views.items():
+        if not view.columns.equals(external_views[name].columns):
             raise ValueError(f'Inconsistent Train/Test schema for {name}')
 
     # -------------------------------------------------------------------------

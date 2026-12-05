@@ -8,9 +8,8 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from .preprocessing import prepare_contract
 from .monitoring import sauvegarder_prediction
-
+from .preprocessing import prepare_contract
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 MODEL_PATH = PROJECT_DIR / "artifacts" / "modele_frequence.joblib"
