@@ -3,6 +3,7 @@ from html import escape
 
 import gradio as gr
 import pandas as pd
+import psycopg
 from fastapi import HTTPException
 from pydantic import ValidationError
 
@@ -14,7 +15,7 @@ from app.monitoring import (
     reset_monitoring,
     save_feedback,
 )
-from app.retraining_candidates import train_candidate
+from app.retraining_candidates import TRAIN_PATH, train_candidate
 
 # ============================================================
 # DEMO CONTRACT
@@ -52,6 +53,17 @@ EXEMPLE = {
     "prix_vehicule": 10321,
     "poids_vehicule": 830,
 }
+
+
+# Messages shown instead of technical errors.
+DATABASE_ERROR = "The database is unavailable. Please try again later."
+NO_TRAINING_DATA = (
+    "Retraining is only available locally: "
+    "the training data is not deployed."
+)
+
+# psycopg.Error: the database fails. RuntimeError: DATABASE_URL is missing.
+DATABASE_EXCEPTIONS = (psycopg.Error, RuntimeError)
 
 
 # ============================================================
@@ -220,6 +232,9 @@ def enregistrer_resultat(prediction_id, sinistre, montant):
     except ValueError as erreur:
         raise gr.Error(str(erreur)) from erreur
 
+    except DATABASE_EXCEPTIONS as erreur:
+        raise gr.Error(DATABASE_ERROR) from erreur
+
 
 def importer_resultats(fichier):
     """Import real results from a CSV file."""
@@ -237,6 +252,9 @@ def importer_resultats(fichier):
 
     except (ValueError, OSError, UnicodeError) as erreur:
         raise gr.Error(str(erreur)) from erreur
+
+    except DATABASE_EXCEPTIONS as erreur:
+        raise gr.Error(DATABASE_ERROR) from erreur
 
     # ============================================================
 # PERFORMANCE DISPLAY
@@ -286,6 +304,9 @@ def afficher_performances():
             graphique,
         )
 
+    except DATABASE_EXCEPTIONS as erreur:
+        raise gr.Error(DATABASE_ERROR) from erreur
+
     except Exception as erreur:
         raise gr.Error(str(erreur)) from erreur
 
@@ -305,6 +326,9 @@ def reinitialiser_performances(confirmation):
     try:
         reset_monitoring()
 
+    except DATABASE_EXCEPTIONS as erreur:
+        raise gr.Error(DATABASE_ERROR) from erreur
+
     except Exception as erreur:
         raise gr.Error(str(erreur)) from erreur
 
@@ -322,6 +346,9 @@ def reentrainer_modele(modele, demo, confirmation):
             "Please confirm the retraining."
         )
 
+    if not TRAIN_PATH.is_file():
+        raise gr.Error(NO_TRAINING_DATA)
+
     try:
         resultat = train_candidate(
             modele,
@@ -332,6 +359,9 @@ def reentrainer_modele(modele, demo, confirmation):
             f"{cle}: {valeur}"
             for cle, valeur in resultat.items()
         )
+
+    except psycopg.Error as erreur:
+        raise gr.Error(DATABASE_ERROR) from erreur
 
     except Exception as erreur:
         raise gr.Error(str(erreur)) from erreur

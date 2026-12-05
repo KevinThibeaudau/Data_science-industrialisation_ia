@@ -1,6 +1,7 @@
 
 import logging
 import os
+from contextlib import asynccontextmanager
 from time import perf_counter
 
 import psycopg
@@ -9,22 +10,40 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.database import save_prediction
+from app.database import save_prediction, setup_database
 from app.model_registry import get_active_model_versions
 from claim_amount.predict import predict_claim_amount
 from frequence.predict import predict_frequency
+
+logger = logging.getLogger(__name__)
+
 
 # ============================================================
 # FASTAPI INITIALIZATION
 # ============================================================
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Prepare the database when the application starts."""
+
+    if os.getenv("DATABASE_URL"):
+
+        try:
+            setup_database()
+
+        except psycopg.Error:
+            # The application still starts: /health keeps answering.
+            logger.exception("The database could not be prepared.")
+
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Motor insurance pricing",
     description="Motor insurance claim prediction API",
     version="1.0.0",
 )
-
-logger = logging.getLogger(__name__)
 
 
 # ============================================================

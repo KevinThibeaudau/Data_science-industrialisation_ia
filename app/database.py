@@ -1,9 +1,12 @@
 
 import os
+from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+
+MONITORING_SQL = Path(__file__).resolve().parent / "monitoring.sql"
 
 # ============================================================
 # POSTGRESQL CONNECTION
@@ -59,6 +62,16 @@ def init_db():
         """)
 
     print("Database initialized successfully.")
+
+
+def setup_database():
+    """Create all the tables. Safe to run again: existing data is kept."""
+
+    # The predictions table comes first: the monitoring tables refer to it.
+    init_db()
+
+    with get_connection() as conn:
+        conn.execute(MONITORING_SQL.read_text(encoding="utf-8"))
 
 
 # ============================================================
