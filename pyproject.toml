@@ -40,7 +40,3 @@ package = false
 [tool.pytest.ini_options]
 # Lets the tests import the project packages, even with "uv run pytest".
 pythonpath = ["."]
-
-[tool.ruff]
-# Research scripts, not part of the production code.
-extend-exclude = ["claim_amount/experiments"]

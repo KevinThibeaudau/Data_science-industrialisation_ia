@@ -61,7 +61,7 @@ NUMERIC_CANDIDATES = [
     "poids_vehicule",
 ]
 
-# Final XGBoost parameters (same as claim_amount/experiments/modele-final.py).
+# Final XGBoost parameters, chosen during the experiments.
 XGB_PARAMS = {
     "n_estimators": 50,
     "max_depth": 1,
