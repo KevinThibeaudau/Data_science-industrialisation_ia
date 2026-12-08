@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import clone
 
+from app.database import get_training_data, save_model_candidate
 from claim_amount.config import MODEL_PATH as CLAIM_MODEL_PATH
 from claim_amount.train import train as train_claim_amount
 from frequence.predict import MODEL_PATH as FREQUENCY_MODEL_PATH
@@ -23,16 +24,7 @@ CANDIDATES_DIR = PROJECT_DIR / "artifacts" / "candidates"
 
 def load_training_data(demo=False):
     """Load the historical data and, outside demo mode, the approved real feedback."""
-    historique = pd.read_csv(
-        TRAIN_PATH,
-        dtype={
-            "code_postal": str,
-            "modele_vehicule": str,
-            "id_client": str,
-            "id_contrat": str,
-        },
-        low_memory=False,
-    )
+    historique = get_training_data()
     colonnes = set(REQUIRED) | {"nombre_sinistres", "montant_sinistre"}
     manquantes = colonnes - set(historique.columns)
     if manquantes:
@@ -41,7 +33,6 @@ def load_training_data(demo=False):
     if demo:
         return historique, pd.DataFrame()
 
-    # Local import: demo mode does not need PostgreSQL.
     from app.retraining import get_training_feedback
 
     nouvelles = pd.DataFrame(get_training_feedback())
@@ -141,6 +132,13 @@ def train_candidate(modele, demo=False):
     chemin = dossier / active_path.name
     joblib.dump(candidat, chemin)
 
+    candidate_id = save_model_candidate(
+    model_type=modele,
+    version=version,
+    path=chemin,
+    metadata=infos,
+    is_demo=demo,
+    )
     return {
         "modele": modele,
         "version": version,
@@ -149,6 +147,7 @@ def train_candidate(modele, demo=False):
         "nouveaux_contrats": len(nouvelles),
         "candidat": str(chemin),
         "statut": "Candidate not validated and not activated",
+        "database_id": candidate_id,
     }
 
 
