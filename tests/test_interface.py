@@ -1,13 +1,21 @@
 """Tests of the Gradio interface functions."""
 
-import gradio as gr
-import psycopg
-import pytest
-from fastapi.testclient import TestClient
+import json
+from typing import get_args
 
-from app import api as api_module
+import gradio as gr
+import pytest
+
 from app import interface as interface_module
-from app.interface import calculer_prime, predire_contrat
+from app.api import Contrat
+from app.interface import (
+    CHOICES,
+    EXEMPLE,
+    calculer_prime,
+    calculer_prime_json,
+    field_label,
+    predire_contrat,
+)
 
 
 def test_invalid_contract_gives_a_readable_message(contract):
@@ -58,29 +66,51 @@ def test_retraining_without_training_data(tmp_path, monkeypatch):
     assert error.value.message == interface_module.NO_TRAINING_DATA
 
 
-@pytest.mark.parametrize("database_fails", [False, True])
-def test_tables_are_prepared_at_startup(database_fails, monkeypatch):
-    calls = []
-
-    def fake_setup():
-        calls.append(True)
-        if database_fails:
-            raise psycopg.OperationalError("unreachable")
-
-    monkeypatch.setattr(api_module, "setup_database", fake_setup)
-    monkeypatch.setenv("DATABASE_URL", "postgresql://not-used")
-
-    # "with" starts the application, like a real server.
-    with TestClient(api_module.app) as client:
-        assert client.get("/health").status_code == 200
-
-    assert calls == [True]
-
-
 def test_empty_required_field_in_the_form(contract):
-    values = {**interface_module.EXEMPLE, "code_postal": ""}
+    values = {**EXEMPLE, "code_postal": ""}
 
     with pytest.raises(gr.Error) as error:
         calculer_prime(*values.values())
 
     assert "- code_postal:" in error.value.message
+
+
+def test_form_marks_exactly_the_required_fields():
+    marked = {name for name in EXEMPLE if field_label(name).endswith("*")}
+    fields = Contrat.model_fields
+
+    assert marked == {
+        name for name in EXEMPLE if type(None) not in get_args(fields[name].annotation)
+    }
+    assert len(marked) == 22
+
+
+def test_demo_values_are_in_the_drop_down_lists():
+    for name, choices in CHOICES.items():
+        assert EXEMPLE[name] is None or EXEMPLE[name] in choices
+
+
+def test_form_shows_the_three_results(fake_models):
+    # The frequency is displayed as a percentage.
+    assert calculer_prime(*EXEMPLE.values()) == (10.0, 2000.0, 200.0)
+
+
+def test_json_import(contract, tmp_path, fake_models):
+    path = tmp_path / "contract.json"
+    path.write_text(json.dumps(contract), encoding="utf-8")
+
+    assert calculer_prime_json(str(path)) == (10.0, 2000.0, 200.0)
+
+
+@pytest.mark.parametrize("content", ["{not json", "[]"])
+def test_unusable_json_file(content, tmp_path):
+    path = tmp_path / "contract.json"
+    path.write_text(content, encoding="utf-8")
+
+    with pytest.raises(gr.Error):
+        calculer_prime_json(str(path))
+
+
+def test_json_import_without_file():
+    with pytest.raises(gr.Error):
+        calculer_prime_json(None)
