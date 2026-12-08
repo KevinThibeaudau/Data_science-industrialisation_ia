@@ -1,4 +1,7 @@
-"""Tests of the API contract: what any client of the API can rely on."""
+"""Tests of the input contract: which data the API accepts or rejects.
+
+Every rule is checked on the three prediction routes. The models are fake ones.
+"""
 
 import json
 
@@ -6,22 +9,49 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import CONTRACT_EXAMPLE, app
-from claim_amount import predict as claim_module
-from frequence import predict as frequency_module
-from frequence.preprocessing import prepare_contract
 
 client = TestClient(app)
 
-PREDICTION_ROUTES = [
-    "/predict_frequency",
-    "/predict_amount",
-    "/predict",
+PREDICTION_ROUTES = ["/predict_frequency", "/predict_amount", "/predict"]
+
+# The 22 mandatory fields. Written out on purpose: making one of them
+# optional by mistake must break the tests.
+REQUIRED_FIELDS = [
+    "bonus",
+    "type_contrat",
+    "duree_contrat",
+    "anciennete_info",
+    "paiement",
+    "utilisation",
+    "code_postal",
+    "conducteur2",
+    "age_conducteur1",
+    "sex_conducteur1",
+    "anciennete_permis1",
+    "cylindre_vehicule",
+    "din_vehicule",
+    "essence_vehicule",
+    "marque_vehicule",
+    "modele_vehicule",
+    "debut_vente_vehicule",
+    "fin_vente_vehicule",
+    "vitesse_vehicule",
+    "type_vehicule",
+    "prix_vehicule",
+    "poids_vehicule",
 ]
 
-needs_models = pytest.mark.skipif(
-    not (frequency_module.MODEL_PATH.is_file() and claim_module.MODEL_PATH.is_file()),
-    reason="Trained models missing",
-)
+# May be omitted or null: no model uses them.
+IDENTIFIERS = ["id_client", "id_vehicule", "id_contrat"]
+
+# May be null, but must be present.
+NULLABLE_FIELDS = [
+    "freq_paiement",
+    "sex_conducteur2",
+    "anciennete_vehicule",
+    "age_conducteur2",
+    "anciennete_permis2",
+]
 
 
 def post_raw(route, body):
@@ -29,43 +59,41 @@ def post_raw(route, body):
     return client.post(route, content=body, headers={"content-type": "application/json"})
 
 
-# ------------------------------------------------------------
-# Unit test: data preparation, without the API
-# ------------------------------------------------------------
-
-def test_frequency_preparation_builds_46_variables(contract):
-    assert prepare_contract(contract).shape == (1, 46)
+def without(contract, field):
+    return {name: value for name, value in contract.items() if name != field}
 
 
-# ------------------------------------------------------------
-# Documentation
-# ------------------------------------------------------------
-
-def test_openapi_lists_the_routes():
-    paths = client.get("/openapi.json").json()["paths"]
-
-    assert set(PREDICTION_ROUTES + ["/health"]) <= set(paths)
+def assert_rejected(response, field):
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", field]
 
 
-def test_swagger_page_is_available():
-    assert client.get("/docs").status_code == 200
+def test_every_field_is_classified():
+    fields = REQUIRED_FIELDS + IDENTIFIERS + NULLABLE_FIELDS
 
+    # A new field must be added to one of the three lists.
+    assert sorted(fields) == sorted(CONTRACT_EXAMPLE)
 
-def test_documentation_example_is_complete():
-    schema = client.get("/openapi.json").json()["components"]["schemas"]["Contrat"]
-
-    # A missing field would make "Try it out" fail in /docs.
-    assert schema["examples"] == [CONTRACT_EXAMPLE]
-
-
-# ------------------------------------------------------------
-# Invalid inputs: always a 422, never a 500
-# ------------------------------------------------------------
 
 @pytest.mark.parametrize("route", PREDICTION_ROUTES)
-@pytest.mark.parametrize("body", ["", "{}", "[]", "{not json"])
-def test_unusable_body_is_rejected(route, body):
-    assert post_raw(route, body).status_code == 422
+@pytest.mark.parametrize("field", REQUIRED_FIELDS)
+def test_required_field_cannot_be_missing_or_null(route, field, contract):
+    assert_rejected(client.post(route, json=without(contract, field)), field)
+    assert_rejected(client.post(route, json={**contract, field: None}), field)
+
+
+@pytest.mark.parametrize("route", PREDICTION_ROUTES)
+@pytest.mark.parametrize("field", IDENTIFIERS)
+def test_identifier_is_optional(route, field, contract, fake_models):
+    assert client.post(route, json=without(contract, field)).status_code == 200
+    assert client.post(route, json={**contract, field: None}).status_code == 200
+
+
+@pytest.mark.parametrize("route", PREDICTION_ROUTES)
+@pytest.mark.parametrize("field", NULLABLE_FIELDS)
+def test_nullable_field(route, field, contract, fake_models):
+    assert client.post(route, json={**contract, field: None}).status_code == 200
+    assert_rejected(client.post(route, json=without(contract, field)), field)
 
 
 @pytest.mark.parametrize("route", PREDICTION_ROUTES)
@@ -77,16 +105,10 @@ def test_unusable_body_is_rejected(route, body):
         ("code_postal", 36233),  # number instead of text
         ("age_conducteur1", -5),  # below the minimum
         ("age_conducteur1", 500),  # above the maximum
-        ("bonus", None),  # null on a field that does not accept it
     ],
 )
 def test_invalid_value_is_rejected(route, contract, field, value):
-    contract[field] = value
-
-    response = client.post(route, json=contract)
-
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["body", field]
+    assert_rejected(client.post(route, json={**contract, field: value}), field)
 
 
 @pytest.mark.parametrize("route", PREDICTION_ROUTES)
@@ -99,85 +121,6 @@ def test_nan_and_infinity_are_rejected(route, contract, value):
 
 
 @pytest.mark.parametrize("route", PREDICTION_ROUTES)
-def test_missing_field_is_rejected(route, contract):
-    del contract["bonus"]
-
-    assert client.post(route, json=contract).status_code == 422
-
-
-# ------------------------------------------------------------
-# Missing model: the service is unavailable
-# ------------------------------------------------------------
-
-@pytest.mark.parametrize("route", PREDICTION_ROUTES)
-def test_missing_model_gives_503(route, contract, tmp_path, monkeypatch):
-    for module in (frequency_module, claim_module):
-        monkeypatch.setattr(module, "MODEL_PATH", tmp_path / "absent.joblib")
-        module.load_model.cache_clear()  # forget a model already in memory
-
-    response = client.post(route, json=contract)
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": "Model unavailable."}
-
-
-# ------------------------------------------------------------
-# Integration: the API with the real models
-# ------------------------------------------------------------
-
-@needs_models
-@pytest.mark.parametrize("nullable", [False, True])
-def test_premium_with_real_models(contract, nullable):
-    if nullable:
-        contract["sex_conducteur2"] = None
-        contract["anciennete_vehicule"] = None
-
-    response = client.post("/predict", json=contract)
-    result = response.json()
-
-    assert response.status_code == 200
-    assert set(result) == {"frequency", "amount", "premium"}
-    assert all(isinstance(value, float) for value in result.values())
-    assert 0 <= result["frequency"] <= 1
-    assert result["amount"] >= 0
-    assert result["premium"] == pytest.approx(
-        result["frequency"] * result["amount"]
-    )
-
-
-@needs_models
-def test_the_three_routes_agree(contract):
-    frequency = client.post("/predict_frequency", json=contract).json()
-    amount = client.post("/predict_amount", json=contract).json()
-    premium = client.post("/predict", json=contract).json()
-
-    assert premium["frequency"] == frequency["frequency"]
-    assert premium["amount"] == amount["amount"]
-
-
-@needs_models
-@pytest.mark.parametrize("route", PREDICTION_ROUTES)
-def test_same_input_gives_same_prediction(route, contract):
-    first = client.post(route, json=contract).json()
-    second = client.post(route, json=contract).json()
-
-    assert first == second
-
-
-@needs_models
-def test_premium_without_optional_values(contract):
-    for field in ("id_client", "id_vehicule", "id_contrat"):
-        del contract[field]
-    for field in (
-        "freq_paiement",
-        "sex_conducteur2",
-        "anciennete_vehicule",
-        "age_conducteur2",
-        "anciennete_permis2",
-    ):
-        contract[field] = None
-
-    response = client.post("/predict", json=contract)
-
-    assert response.status_code == 200
-    assert response.json()["premium"] >= 0
+@pytest.mark.parametrize("body", ["", "{}", "[]", "{not json"])
+def test_unusable_body_is_rejected(route, body):
+    assert post_raw(route, body).status_code == 422

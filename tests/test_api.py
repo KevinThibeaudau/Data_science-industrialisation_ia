@@ -1,169 +1,101 @@
+"""Tests of the API: routes, responses, errors, documentation and startup.
 
+The models are replaced by fake ones (see test_models.py for the real ones).
+"""
 
-from pathlib import Path
-
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from app import api as api_module
-from app.api import app
+from app.api import CONTRACT_EXAMPLE, app
+from claim_amount import predict as claim_module
+from frequence import predict as frequency_module
 
 client = TestClient(app)
 
-CONTRAT_VALIDE = {
-        "id_client": "A00000001",
-        "id_vehicule": "V01",
-        "id_contrat": "A00000001-V01",
-        "bonus": 0.5,
-        "type_contrat": "Maxi",
-        "duree_contrat": 29,
-        "anciennete_info": 9,
-        "freq_paiement": "Biannual",
-        "paiement": "No",
-        "utilisation": "Retired",
-        "code_postal": "36233",
-        "conducteur2": "No",
-        "age_conducteur1": 85,
-        "age_conducteur2": 0,
-        "sex_conducteur1": "M",
-        "sex_conducteur2": None,
-        "anciennete_permis1": 62,
-        "anciennete_permis2": 0,
-        "anciennete_vehicule": 10,
-        "cylindre_vehicule": 1587,
-        "din_vehicule": 98,
-        "essence_vehicule": "Gasoline",
-        "marque_vehicule": "PEUGEOT",
-        "modele_vehicule": "306",
-        "debut_vente_vehicule": 10,
-        "fin_vente_vehicule": 9,
-        "vitesse_vehicule": 182,
-        "type_vehicule": "Tourism",
-        "prix_vehicule": 20700,
-        "poids_vehicule": 1210
-    }
+PREDICTION_ROUTES = ["/predict_frequency", "/predict_amount", "/predict"]
 
-MODELE_FREQUENCE = (
-    Path(__file__).resolve().parents[1]
-    / "artifacts"
-    / "modele_frequence.joblib"
-)
 
 def test_health():
-    reponse = client.get("/health")
+    response = client.get("/health")
 
-    assert reponse.status_code == 200
-    assert reponse.json() == {"status": "ok"}
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
 
 
-def test_contrat_incomplet():
-    contrat = {
-        "id_client": "A00000001"
-    }
-
-    reponse = client.post("/predict_frequency", json=contrat)
-
-    assert reponse.status_code == 422
-
-    erreurs = reponse.json()["detail"]
-
-    assert any(
-        erreur["loc"] == ["body", "bonus"]
-        for erreur in erreurs
-    )
-
-@pytest.mark.skipif(
-    not MODELE_FREQUENCE.exists(),
-    reason="XGBoost model missing"
+@pytest.mark.parametrize(
+    "route, expected",
+    [
+        ("/predict_frequency", {"frequency": 0.1}),
+        ("/predict_amount", {"amount": 2000.0}),
+        ("/predict", {"frequency": 0.1, "amount": 2000.0, "premium": 200.0}),
+    ],
 )
-def test_prediction_frequence():
+def test_prediction_response(route, expected, contract, fake_models):
+    response = client.post(route, json=contract)
+
+    assert response.status_code == 200
+    assert response.json() == pytest.approx(expected)
 
 
-    reponse = client.post("/predict_frequency", json=CONTRAT_VALIDE)
+@pytest.mark.parametrize("route", PREDICTION_ROUTES)
+def test_model_error_becomes_422(route, contract, monkeypatch):
+    def failing_prediction(data):
+        raise ValueError("Unusable value")
 
-    assert reponse.status_code == 200
+    monkeypatch.setattr(api_module, "predict_frequency", failing_prediction)
+    monkeypatch.setattr(api_module, "predict_claim_amount", failing_prediction)
 
-    resultat = reponse.json()
-
-    assert "frequency" in resultat
-    assert isinstance(resultat["frequency"], float)
-    assert 0 <= resultat["frequency"] <= 1
-
-
-def test_prediction_frequence_mock(monkeypatch):
-
-    # Function that temporarily replaces XGBoost
-    def fausse_prediction(contrat):
-        assert contrat["bonus"] == 0.5
-        return 0.25
-
-    # Replace the function called by our API
-    monkeypatch.setattr(
-        api_module,
-        "predict_frequency",
-        fausse_prediction
-    )
-
-    # Send a valid contract to FastAPI
-    reponse = client.post(
-        "/predict_frequency",
-        json=CONTRAT_VALIDE
-    )
-
-    # Check the response
-    assert reponse.status_code == 200
-    assert reponse.json() == {"frequency": 0.25}
+    assert client.post(route, json=contract).status_code == 422
 
 
-def test_age_conducteur_invalide():
-    # Start from our valid test contract
-    contrat = CONTRAT_VALIDE.copy()
+@pytest.mark.parametrize("route", PREDICTION_ROUTES)
+def test_missing_model_gives_503(route, contract, tmp_path, monkeypatch):
+    for module in (frequency_module, claim_module):
+        monkeypatch.setattr(module, "MODEL_PATH", tmp_path / "absent.joblib")
+        module.load_model.cache_clear()  # forget a model already in memory
 
-    # Replace a numeric age with text
-    contrat["age_conducteur1"] = "unknown"
+    response = client.post(route, json=contract)
 
-    # Send the contract to our API
-    reponse = client.post(
-        "/predict_frequency",
-        json=contrat
-    )
-
-    # Check that FastAPI rejects the value
-    assert reponse.status_code == 422
-
-    # Check that the error concerns the right field
-    erreurs = reponse.json()["detail"]
-
-    assert any(
-        erreur["loc"] == ["body", "age_conducteur1"]
-        for erreur in erreurs
-    )
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Model unavailable."}
 
 
-def test_champs_optionnels_null(monkeypatch):
-    # Start from a valid contract
-    contrat = CONTRAT_VALIDE.copy()
+# test for documentation 
 
-    # Test the two fields that accept null
-    contrat["sex_conducteur2"] = None
-    contrat["anciennete_vehicule"] = None
+def test_openapi_lists_the_routes():
+    paths = client.get("/openapi.json").json()["paths"]
 
-    # Mock the prediction to test the API only
-    def fausse_prediction(donnees):
-        assert donnees["sex_conducteur2"] is None
-        assert donnees["anciennete_vehicule"] is None
-        return 0.25
+    assert set(PREDICTION_ROUTES + ["/health"]) <= set(paths)
 
-    monkeypatch.setattr(
-        api_module,
-        "predict_frequency",
-        fausse_prediction
-    )
 
-    reponse = client.post(
-        "/predict_frequency",
-        json=contrat
-    )
+def test_swagger_page_is_available():
+    assert client.get("/docs").status_code == 200
 
-    assert reponse.status_code == 200
-    assert reponse.json() == {"frequency": 0.25}
+
+def test_documentation_example_is_complete():
+    schema = client.get("/openapi.json").json()["components"]["schemas"]["Contrat"]
+
+    # A missing field would make "Try it out" fail in /docs.
+    assert schema["examples"] == [CONTRACT_EXAMPLE]
+
+# Test If API works with both good databse and false database
+
+@pytest.mark.parametrize("database_fails", [False, True])
+def test_tables_are_prepared_at_startup(database_fails, monkeypatch):
+    calls = []
+
+    def fake_setup():
+        calls.append(True)
+        if database_fails:
+            raise psycopg.OperationalError("unreachable")
+
+    monkeypatch.setattr(api_module, "setup_database", fake_setup)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://not-used")
+
+    # "with" starts the application, like a real server.
+    with TestClient(app) as started_client:
+        assert started_client.get("/health").status_code == 200
+
+    assert calls == [True]
