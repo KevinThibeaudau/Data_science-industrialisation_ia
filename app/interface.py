@@ -740,6 +740,7 @@ with gr.Blocks() as interface:
                 title="Cumulative Log Loss over time",
                 x_title="Number of evaluated contracts",
                 y_title="Mean Log Loss",
+                visible=False,
             )
 
             bouton_actualiser_monitoring = gr.Button(
