@@ -124,27 +124,28 @@ class Contrat(BaseModel):
         json_schema_extra={"examples": [CONTRACT_EXAMPLE]},
     )
 
-    id_client: str
-    id_vehicule: str
-    id_contrat: str
+    # Optional: no model uses the identifiers.
+    id_client: str | None = None
+    id_vehicule: str | None = None
+    id_contrat: str | None = None
 
     bonus: float = Field(ge=0, le=10)
     type_contrat: str
     duree_contrat: float = Field(ge=0, le=1_000)
     anciennete_info: float = Field(ge=0, le=1_000)
-    freq_paiement: str
+    freq_paiement: str | None
     paiement: str
     utilisation: str
     code_postal: str
     conducteur2: str
 
     age_conducteur1: float = Field(ge=0, le=130)
-    age_conducteur2: float = Field(ge=0, le=130)
+    age_conducteur2: float | None = Field(ge=0, le=130)
     sex_conducteur1: str
     sex_conducteur2: str | None
 
     anciennete_permis1: float = Field(ge=0, le=130)
-    anciennete_permis2: float = Field(ge=0, le=130)
+    anciennete_permis2: float | None = Field(ge=0, le=130)
 
     anciennete_vehicule: float | None = Field(ge=0, le=200)
     cylindre_vehicule: float = Field(ge=0, le=20_000)
@@ -187,12 +188,12 @@ class FrequenceResponse(BaseModel):
 
 
 class ClaimAmountResponse(BaseModel):
-    claim_amount: float
+    amount: float
 
 
 class PremiumResponse(BaseModel):
     frequency: float
-    claim_amount: float
+    amount: float
     premium: float
 
 
@@ -239,10 +240,10 @@ def prediction_frequence(contrat: Contrat):
 # ============================================================
 
 @app.post(
-    "/predict_claim_amount",
+    "/predict_amount",
     response_model=ClaimAmountResponse,
 )
-def claim_amount_prediction(contract: Contrat):
+def claim_prediction(contract: Contrat):
     """Predict the expected claim amount in euros."""
 
     try:
@@ -258,7 +259,7 @@ def claim_amount_prediction(contract: Contrat):
             detail=str(error),
         ) from error
 
-    return {"claim_amount": amount}
+    return {"amount": amount}
 
 
 # ============================================================
@@ -266,7 +267,7 @@ def claim_amount_prediction(contract: Contrat):
 # ============================================================
 
 @app.post(
-    "/predict_premium",
+    "/predict",
     response_model=PremiumResponse,
 )
 def premium_endpoint(contract: Contrat):
@@ -347,6 +348,6 @@ def premium_endpoint(contract: Contrat):
     # Return the results
     return {
         "frequency": probability,
-        "claim_amount": amount,
+        "amount": amount,
         "premium": premium,
     }

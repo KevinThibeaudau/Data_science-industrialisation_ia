@@ -66,7 +66,7 @@ Replace `URL` with the address of the service.
 curl URL/health
 ```
 
-Then open `URL/docs`, run `/predict_premium` with the example, and open `URL/gradio/` to see the prediction in the history.
+Then open `URL/docs`, run `/predict` with the example, and open `URL/gradio/` to see the prediction in the history.
 
 ### Limits of the free plan
 

@@ -14,8 +14,8 @@ client = TestClient(app)
 
 PREDICTION_ROUTES = [
     "/predict_frequency",
-    "/predict_claim_amount",
-    "/predict_premium",
+    "/predict_amount",
+    "/predict",
 ]
 
 needs_models = pytest.mark.skipif(
@@ -132,27 +132,27 @@ def test_premium_with_real_models(contract, nullable):
         contract["sex_conducteur2"] = None
         contract["anciennete_vehicule"] = None
 
-    response = client.post("/predict_premium", json=contract)
+    response = client.post("/predict", json=contract)
     result = response.json()
 
     assert response.status_code == 200
-    assert set(result) == {"frequency", "claim_amount", "premium"}
+    assert set(result) == {"frequency", "amount", "premium"}
     assert all(isinstance(value, float) for value in result.values())
     assert 0 <= result["frequency"] <= 1
-    assert result["claim_amount"] >= 0
+    assert result["amount"] >= 0
     assert result["premium"] == pytest.approx(
-        result["frequency"] * result["claim_amount"]
+        result["frequency"] * result["amount"]
     )
 
 
 @needs_models
 def test_the_three_routes_agree(contract):
     frequency = client.post("/predict_frequency", json=contract).json()
-    amount = client.post("/predict_claim_amount", json=contract).json()
-    premium = client.post("/predict_premium", json=contract).json()
+    amount = client.post("/predict_amount", json=contract).json()
+    premium = client.post("/predict", json=contract).json()
 
     assert premium["frequency"] == frequency["frequency"]
-    assert premium["claim_amount"] == amount["claim_amount"]
+    assert premium["amount"] == amount["amount"]
 
 
 @needs_models
@@ -162,3 +162,22 @@ def test_same_input_gives_same_prediction(route, contract):
     second = client.post(route, json=contract).json()
 
     assert first == second
+
+
+@needs_models
+def test_premium_without_optional_values(contract):
+    for field in ("id_client", "id_vehicule", "id_contrat"):
+        del contract[field]
+    for field in (
+        "freq_paiement",
+        "sex_conducteur2",
+        "anciennete_vehicule",
+        "age_conducteur2",
+        "anciennete_permis2",
+    ):
+        contract[field] = None
+
+    response = client.post("/predict", json=contract)
+
+    assert response.status_code == 200
+    assert response.json()["premium"] >= 0

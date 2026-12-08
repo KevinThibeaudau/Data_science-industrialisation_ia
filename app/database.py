@@ -1,6 +1,7 @@
 import hashlib
 import os
 from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 import psycopg
@@ -90,6 +91,10 @@ def save_prediction(
 ):
     """Save a prediction and return its identifier."""
 
+    # The table requires a unique contract identifier to record the real
+    # result later: one is generated when the client did not send any.
+    id_contrat = input_data.get("id_contrat") or f"AUTO-{uuid4().hex}"
+
     with get_connection() as conn:
 
         result = conn.execute(
@@ -107,7 +112,7 @@ def save_prediction(
             RETURNING id
             """,
             (
-                input_data["id_contrat"],
+                id_contrat,
                 Jsonb(input_data),
                 frequency,
                 claim_amount,
