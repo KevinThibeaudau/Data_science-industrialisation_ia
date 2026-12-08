@@ -168,7 +168,7 @@ def predire_contrat(donnees):
         # Format the results
         return (
             round(resultat["frequency"] * 100, 4),
-            round(resultat["claim_amount"], 2),
+            round(resultat["amount"], 2),
             round(resultat["premium"], 2),
         )
 

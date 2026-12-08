@@ -206,14 +206,14 @@ def test_predict_without_model_file(tmp_path, monkeypatch):
 def test_api_claim_amount_mock(monkeypatch):
     monkeypatch.setattr(api_module, "predict_claim_amount", lambda contrat: 1500.0)
 
-    reponse = client.post("/predict_claim_amount", json=CONTRAT_VALIDE)
+    reponse = client.post("/predict_amount", json=CONTRAT_VALIDE)
 
     assert reponse.status_code == 200
-    assert reponse.json() == {"claim_amount": 1500.0}
+    assert reponse.json() == {"amount": 1500.0}
 
 
 def test_api_claim_amount_incomplete_contract():
-    reponse = client.post("/predict_claim_amount", json={"id_client": "A1"})
+    reponse = client.post("/predict_amount", json={"id_client": "A1"})
 
     assert reponse.status_code == 422
 
@@ -224,7 +224,7 @@ def test_api_claim_amount_error_becomes_422(monkeypatch):
 
     monkeypatch.setattr(api_module, "predict_claim_amount", failing_prediction)
 
-    reponse = client.post("/predict_claim_amount", json=CONTRAT_VALIDE)
+    reponse = client.post("/predict_amount", json=CONTRAT_VALIDE)
 
     assert reponse.status_code == 422
 
@@ -233,9 +233,9 @@ def test_api_premium_mock(monkeypatch):
     monkeypatch.setattr(api_module, "predict_frequency", lambda contrat: 0.1)
     monkeypatch.setattr(api_module, "predict_claim_amount", lambda contrat: 2000.0)
 
-    reponse = client.post("/predict_premium", json=CONTRAT_VALIDE)
+    reponse = client.post("/predict", json=CONTRAT_VALIDE)
 
     assert reponse.status_code == 200
     assert reponse.json() == pytest.approx(
-        {"frequency": 0.1, "claim_amount": 2000.0, "premium": 200.0}
+        {"frequency": 0.1, "amount": 2000.0, "premium": 200.0}
     )
