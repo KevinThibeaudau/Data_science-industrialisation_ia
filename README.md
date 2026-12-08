@@ -23,8 +23,8 @@ uv run uvicorn app.interface:app --reload
 |---|---|---|
 | `/health` | GET | `{"status": "ok"}` |
 | `/predict_frequency` | POST | `{"frequency": 0.12}` |
-| `/predict_claim_amount` | POST | `{"claim_amount": 1500.0}` |
-| `/predict_premium` | POST | `{"frequency": 0.12, "claim_amount": 1500.0, "premium": 180.0}` |
+| `/predict_amount` | POST | `{"amount": 1500.0}` |
+| `/predict` | POST | `{"frequency": 0.12, "amount": 1500.0, "premium": 180.0}` |
 
 The prediction routes take one contract in JSON. A complete example is shown in `/docs`.
 

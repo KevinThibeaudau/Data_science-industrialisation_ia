@@ -66,10 +66,10 @@ jobs:
 
           # A prediction with the example contract of the documentation
           contract=$(curl --silent --fail "$url/openapi.json" | jq -c '.components.schemas.Contrat.examples[0]')
-          curl --silent --show-error --fail -H "Content-Type: application/json" -d "$contract" "$url/predict_premium"
+          curl --silent --show-error --fail -H "Content-Type: application/json" -d "$contract" "$url/predict"
 
           # An empty contract must be rejected with a 422
-          status=$(curl --silent -o /dev/null -w '%{http_code}' -H "Content-Type: application/json" -d '{}' "$url/predict_premium")
+          status=$(curl --silent -o /dev/null -w '%{http_code}' -H "Content-Type: application/json" -d '{}' "$url/predict")
           test "$status" = "422"
 
       - name: Show the container logs

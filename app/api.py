@@ -188,12 +188,12 @@ class FrequenceResponse(BaseModel):
 
 
 class ClaimAmountResponse(BaseModel):
-    claim_amount: float
+    amount: float
 
 
 class PremiumResponse(BaseModel):
     frequency: float
-    claim_amount: float
+    amount: float
     premium: float
 
 
@@ -240,10 +240,10 @@ def prediction_frequence(contrat: Contrat):
 # ============================================================
 
 @app.post(
-    "/predict_claim_amount",
+    "/predict_amount",
     response_model=ClaimAmountResponse,
 )
-def claim_amount_prediction(contract: Contrat):
+def claim_prediction(contract: Contrat):
     """Predict the expected claim amount in euros."""
 
     try:
@@ -259,7 +259,7 @@ def claim_amount_prediction(contract: Contrat):
             detail=str(error),
         ) from error
 
-    return {"claim_amount": amount}
+    return {"amount": amount}
 
 
 # ============================================================
@@ -267,7 +267,7 @@ def claim_amount_prediction(contract: Contrat):
 # ============================================================
 
 @app.post(
-    "/predict_premium",
+    "/predict",
     response_model=PremiumResponse,
 )
 def premium_endpoint(contract: Contrat):
@@ -348,6 +348,6 @@ def premium_endpoint(contract: Contrat):
     # Return the results
     return {
         "frequency": probability,
-        "claim_amount": amount,
+        "amount": amount,
         "premium": premium,
     }
