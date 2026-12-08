@@ -13,15 +13,6 @@
 | Self-hosted platform | Same ideas, on your own server | Control, open source | A server to pay for and maintain |
 | Kubernetes with GitOps (for example Argo CD) | A cluster follows a description stored in Git | Scales, auditable | Far too complex for this project |
 
-### Open source hosting solutions
-
-| Tool | License | Interface | Notes |
-|---|---|---|---|
-| [Coolify](https://github.com/coollabsio/coolify) | Apache 2.0 | Web dashboard | Deploys from Git or Docker images |
-| [Dokku](https://github.com/dokku/dokku) | MIT | Command line | Small, deploys with `git push` |
-| [CapRover](https://github.com/caprover/caprover) | Apache 2.0 | Web dashboard | Based on Docker Swarm |
-
-All three are free software but need a server.
 
 ### Choice
 
