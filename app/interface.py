@@ -1,4 +1,6 @@
 import json
+import os
+import secrets
 from html import escape
 
 import gradio as gr
@@ -15,7 +17,7 @@ from app.monitoring import (
     reset_monitoring,
     save_feedback,
 )
-from app.retraining_candidates import TRAIN_PATH, train_candidate
+from app.retraining_candidates import train_candidate
 
 # ============================================================
 # DEMO CONTRACT
@@ -57,10 +59,6 @@ EXEMPLE = {
 
 # Messages shown instead of technical errors.
 DATABASE_ERROR = "The database is unavailable. Please try again later."
-NO_TRAINING_DATA = (
-    "Retraining is only available locally: "
-    "the training data is not deployed."
-)
 
 # psycopg.Error: the database fails. RuntimeError: DATABASE_URL is missing.
 DATABASE_EXCEPTIONS = (psycopg.Error, RuntimeError)
@@ -338,16 +336,19 @@ def reinitialiser_performances(confirmation):
 # MODEL RETRAINING
 # ============================================================
 
-def reentrainer_modele(modele, demo, confirmation):
+def reentrainer_modele(modele, demo, confirmation, admin_token=""):
     """Train a new candidate model."""
 
     if not confirmation:
-        raise gr.Error(
-            "Please confirm the retraining."
-        )
+        raise gr.Error("Please confirm the retraining.")
 
-    if not TRAIN_PATH.is_file():
-        raise gr.Error(NO_TRAINING_DATA)
+    expected_token = os.getenv("RETRAIN_ADMIN_TOKEN")
+
+    if not expected_token or not secrets.compare_digest(
+        (admin_token or "").encode(),
+        expected_token.encode(),
+    ):
+        raise gr.Error("Unauthorized retraining.")
 
     try:
         resultat = train_candidate(
@@ -360,10 +361,10 @@ def reentrainer_modele(modele, demo, confirmation):
             for cle, valeur in resultat.items()
         )
 
-    except psycopg.Error as erreur:
+    except DATABASE_EXCEPTIONS as erreur:
         raise gr.Error(DATABASE_ERROR) from erreur
 
-    except Exception as erreur:
+    except ValueError as erreur:
         raise gr.Error(str(erreur)) from erreur
 
 
@@ -737,13 +738,19 @@ with gr.Blocks() as interface:
             )
 
             mode_demo = gr.Checkbox(
-                label="Demo mode (train.csv only)",
-                value=True,
+            label="Demo mode (historical database only)",
+            value=True,
             )
 
             confirmation_retrain = gr.Checkbox(
                 label="Confirm the retraining",
                 value=False,
+            )
+
+            admin_token_retrain = gr.Textbox(
+            label="Administrator token",
+            type="password",
+            placeholder="Enter your administrator token",
             )
 
             bouton_retrain = gr.Button(
@@ -763,6 +770,7 @@ with gr.Blocks() as interface:
                     modele_retrain,
                     mode_demo,
                     confirmation_retrain,
+                    admin_token_retrain,
                 ],
                 outputs=resultat_retrain,
                 concurrency_limit=1,

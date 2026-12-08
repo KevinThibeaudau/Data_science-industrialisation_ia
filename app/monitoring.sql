@@ -58,4 +58,14 @@ WHERE NOT EXISTS (
     SELECT 1 FROM monitoring_periods
 );
 
+
+-- ==========================================================
+-- APPROVAL FOR RETRAINING
+-- ==========================================================
+
+ALTER TABLE prediction_feedback
+ADD COLUMN IF NOT EXISTS eligible_for_training
+BOOLEAN NOT NULL DEFAULT FALSE;
+
+
 COMMIT;

@@ -43,3 +43,11 @@ sinister_amount/
 #technical Report
 docs/
 oldversion/
+
+# Generated model artifacts
+artifacts/archives/
+artifacts/candidates/
+artifacts/evaluations/
+
+# Local prediction test
+contrat_test.json
