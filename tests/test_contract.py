@@ -162,3 +162,22 @@ def test_same_input_gives_same_prediction(route, contract):
     second = client.post(route, json=contract).json()
 
     assert first == second
+
+
+@needs_models
+def test_premium_without_optional_values(contract):
+    for field in ("id_client", "id_vehicule", "id_contrat"):
+        del contract[field]
+    for field in (
+        "freq_paiement",
+        "sex_conducteur2",
+        "anciennete_vehicule",
+        "age_conducteur2",
+        "anciennete_permis2",
+    ):
+        contract[field] = None
+
+    response = client.post("/predict_premium", json=contract)
+
+    assert response.status_code == 200
+    assert response.json()["premium"] >= 0

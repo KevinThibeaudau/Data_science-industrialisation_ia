@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import api as api_module
 from app import interface as interface_module
-from app.interface import predire_contrat
+from app.interface import calculer_prime, predire_contrat
 
 
 def test_invalid_contract_gives_a_readable_message(contract):
@@ -75,3 +75,12 @@ def test_tables_are_prepared_at_startup(database_fails, monkeypatch):
         assert client.get("/health").status_code == 200
 
     assert calls == [True]
+
+
+def test_empty_required_field_in_the_form(contract):
+    values = {**interface_module.EXEMPLE, "code_postal": ""}
+
+    with pytest.raises(gr.Error) as error:
+        calculer_prime(*values.values())
+
+    assert "- code_postal:" in error.value.message

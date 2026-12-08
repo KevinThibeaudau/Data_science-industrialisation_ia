@@ -124,27 +124,28 @@ class Contrat(BaseModel):
         json_schema_extra={"examples": [CONTRACT_EXAMPLE]},
     )
 
-    id_client: str
-    id_vehicule: str
-    id_contrat: str
+    # Optional: no model uses the identifiers.
+    id_client: str | None = None
+    id_vehicule: str | None = None
+    id_contrat: str | None = None
 
     bonus: float = Field(ge=0, le=10)
     type_contrat: str
     duree_contrat: float = Field(ge=0, le=1_000)
     anciennete_info: float = Field(ge=0, le=1_000)
-    freq_paiement: str
+    freq_paiement: str | None
     paiement: str
     utilisation: str
     code_postal: str
     conducteur2: str
 
     age_conducteur1: float = Field(ge=0, le=130)
-    age_conducteur2: float = Field(ge=0, le=130)
+    age_conducteur2: float | None = Field(ge=0, le=130)
     sex_conducteur1: str
     sex_conducteur2: str | None
 
     anciennete_permis1: float = Field(ge=0, le=130)
-    anciennete_permis2: float = Field(ge=0, le=130)
+    anciennete_permis2: float | None = Field(ge=0, le=130)
 
     anciennete_vehicule: float | None = Field(ge=0, le=200)
     cylindre_vehicule: float = Field(ge=0, le=20_000)

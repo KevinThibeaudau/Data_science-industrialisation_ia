@@ -26,7 +26,14 @@ uv run uvicorn app.interface:app --reload
 | `/predict_claim_amount` | POST | `{"claim_amount": 1500.0}` |
 | `/predict_premium` | POST | `{"frequency": 0.12, "claim_amount": 1500.0, "premium": 180.0}` |
 
-The prediction routes take one contract in JSON. A complete example is shown in `/docs`. Only `sex_conducteur2` and `anciennete_vehicule` may be `null`.
+The prediction routes take one contract in JSON. A complete example is shown in `/docs`.
+
+Optional fields:
+
+- `id_client`, `id_vehicule`, `id_contrat`: may be omitted or `null`, no model uses them.
+- `freq_paiement`, `sex_conducteur2`, `anciennete_vehicule`, `age_conducteur2`, `anciennete_permis2`: may be `null`, but must be present.
+
+All other fields are required.
 
 | Status | Meaning |
 |---|---|
