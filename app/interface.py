@@ -1,5 +1,6 @@
 import json
 from html import escape
+from typing import get_args
 
 import gradio as gr
 import pandas as pd
@@ -53,6 +54,67 @@ EXEMPLE = {
     "prix_vehicule": 10321,
     "poids_vehicule": 830,
 }
+
+
+# ============================================================
+# FORM FIELDS
+# ============================================================
+
+# Values of the drop-down lists, taken from the training data.
+CHOICES = {
+    "type_contrat": ["Maxi", "Median2", "Median1", "Mini"],
+    "freq_paiement": ["Yearly", "Biannual", "Quarterly", "Monthly"],
+    "paiement": ["No", "Yes"],
+    "utilisation": ["WorkPrivate", "Retired", "Professional", "AllTrips"],
+    "conducteur2": ["No", "Yes"],
+    "sex_conducteur1": ["M", "F"],
+    "sex_conducteur2": ["M", "F"],
+    "essence_vehicule": ["Diesel", "Gasoline", "Hybrid"],
+    "type_vehicule": ["Tourism", "Commercial"],
+    # "OTHER": a brand which is not listed, unknown to the models.
+    "marque_vehicule": [
+        "ACL", "ALFA ROMEO", "ALPINE", "ARO", "ASIA", "AUDI", "AUSTIN",
+        "AUSTIN HEALEY", "AUTOBIANCHI", "AUVERLAND", "BABOULIN", "BEDFORD",
+        "BENTLEY", "BERTONE", "BMW", "CADILLAC", "CHEVROLET", "CHRYSLER",
+        "CITROEN", "CORVETTE", "COURNIL", "DACIA", "DAEWOO", "DAF",
+        "DAIHATSU", "DAIMLER", "DATSUN", "DODGE", "EBRO", "FIAT", "FORD",
+        "GME", "HONDA", "HOTCHKISS", "HUMMER", "HYUNDAI", "INFINITI",
+        "ISUZU", "IVECO", "JAGUAR", "JEEP", "KIA", "LADA VAZ", "LANCIA",
+        "LAND ROVER", "LDV", "LEXUS", "LOTUS", "MAHINDRA", "MAZDA", "MEGA",
+        "MERCEDES BENZ", "MG", "MINI", "MITSUBISHI", "MORGAN", "MORRIS",
+        "NISSAN", "OM", "OPEL", "PANHARD", "PEUGEOT", "PIAGGIO",
+        "PININFARINA", "PONTIAC", "PORSCHE", "RENAULT", "ROVER", "SAAB",
+        "SANTANA", "SAVIEM", "SEAT", "SIMCA", "SKODA", "SMART", "SSANGYONG",
+        "SUBARU", "SUZUKI", "TALBOT", "TEILHOL", "TOYOTA", "TRIUMPH", "UMM",
+        "UNIC", "UNIMOG", "VD 4 ROUES", "VOLKSWAGEN", "VOLVO", "WILLYS",
+        "OTHER",
+    ],
+}
+
+# Optional in general, but expected when there is a second driver.
+SECOND_DRIVER_FIELDS = {
+    "age_conducteur2",
+    "anciennete_permis2",
+    "sex_conducteur2",
+}
+
+
+def accepts_none(name):
+    """Tell whether the API accepts an empty value for this field."""
+
+    return type(None) in get_args(Contrat.model_fields[name].annotation)
+
+
+def field_label(name):
+    """Mark the mandatory fields, following the API contract."""
+
+    if not accepts_none(name):
+        return f"{name} *"
+
+    if name in SECOND_DRIVER_FIELDS:
+        return f"{name} (required if second driver)"
+
+    return name
 
 
 # Messages shown instead of technical errors.
@@ -131,9 +193,11 @@ def calculer_prime(*valeurs):
     # Map the variable names to the entered values
     donnees = dict(zip(EXEMPLE.keys(), valeurs))
 
-    # Handle a missing second driver
-    if not donnees["sex_conducteur2"]:
-        donnees["sex_conducteur2"] = None
+    # An empty field means "no value": rejected if the field is mandatory
+    donnees = {
+        nom: None if valeur == "" else valeur
+        for nom, valeur in donnees.items()
+    }
 
     # Call the shared pricing function
     return predire_contrat(donnees)
@@ -405,6 +469,8 @@ with gr.Blocks() as interface:
                 "the contract and the vehicle."
             )
 
+            gr.Markdown("Fields marked with * are required.")
+
             with gr.Accordion(
                 "Contract information",
                 open=True,
@@ -412,18 +478,33 @@ with gr.Blocks() as interface:
 
                 # Create the fields automatically
                 for nom, valeur in EXEMPLE.items():
+                    label = field_label(nom)
+
+                    # Drop-down lists
+                    if nom in CHOICES:
+                        choix = CHOICES[nom]
+
+                        # An optional list also offers an empty choice
+                        if accepts_none(nom):
+                            choix = [("", None), *choix]
+
+                        champ = gr.Dropdown(
+                            label=label,
+                            choices=choix,
+                            value=valeur,
+                        )
 
                     # Numeric fields
-                    if isinstance(valeur, (int, float)):
+                    elif isinstance(valeur, (int, float)):
                         champ = gr.Number(
-                            label=nom,
+                            label=label,
                             value=valeur,
                         )
 
                     # Text fields
                     else:
                         champ = gr.Textbox(
-                            label=nom,
+                            label=label,
                             value=valeur or "",
                         )
 
