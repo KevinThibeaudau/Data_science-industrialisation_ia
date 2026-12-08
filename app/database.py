@@ -1,13 +1,16 @@
-
+import hashlib
 import os
 from pathlib import Path
 from uuid import uuid4
 
+import pandas as pd
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+MODEL_STORAGE_SQL = Path(__file__).resolve().parent / "model_storage.sql"
 MONITORING_SQL = Path(__file__).resolve().parent / "monitoring.sql"
+TRAINING_SQL = Path(__file__).resolve().parent / "training.sql"
 
 # ============================================================
 # POSTGRESQL CONNECTION
@@ -25,7 +28,7 @@ def get_connection():
 
     return psycopg.connect(
         database_url,
-        connect_timeout=5,
+        connect_timeout=30,
         row_factory=dict_row,
     )
 
@@ -68,13 +71,12 @@ def init_db():
 def setup_database():
     """Create all the tables. Safe to run again: existing data is kept."""
 
-    # The predictions table comes first: the monitoring tables refer to it.
     init_db()
 
     with get_connection() as conn:
         conn.execute(MONITORING_SQL.read_text(encoding="utf-8"))
-
-
+        conn.execute(TRAINING_SQL.read_text(encoding="utf-8"))
+        conn.execute(MODEL_STORAGE_SQL.read_text(encoding="utf-8"))
 # ============================================================
 # SAVING A PREDICTION
 # ============================================================
@@ -142,7 +144,73 @@ def get_predictions(limit: int = 100):
             (limit,),
         ).fetchall()
 
+# ============================================================
+# HISTORICAL TRAINING DATA
+# ============================================================
 
+def get_training_data():
+    """Load historical training data from PostgreSQL."""
+
+    with get_connection() as conn:
+
+        rows = conn.execute(
+            """
+            SELECT *
+            FROM training_data
+            ORDER BY row_id
+            """
+        ).fetchall()
+
+    if not rows:
+        raise ValueError("No historical training data available.")
+
+    df = pd.DataFrame(rows)
+
+    return df.drop(columns=["row_id"])
+
+# ============================================================
+# MODEL CANDIDATE STORAGE
+# ============================================================
+
+def save_model_candidate(
+    model_type: str,
+    version: str,
+    path: Path,
+    metadata: dict,
+    is_demo: bool,
+):
+    """Save a candidate model in PostgreSQL."""
+
+    artifact = path.read_bytes()
+
+    sha256 = hashlib.sha256(artifact).hexdigest()
+
+    with get_connection() as conn:
+
+        result = conn.execute(
+            """
+            INSERT INTO model_candidates (
+                model_type,
+                version,
+                artifact,
+                sha256,
+                metadata,
+                is_demo
+            )
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING id
+            """,
+            (
+                model_type,
+                version,
+                artifact,
+                sha256,
+                Jsonb(metadata),
+                is_demo,
+            ),
+        ).fetchone()
+
+    return result["id"]
 # ============================================================
 # DIRECT MODULE EXECUTION
 # ============================================================

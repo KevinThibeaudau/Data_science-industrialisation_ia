@@ -57,13 +57,54 @@ def test_missing_database_gives_a_clear_message(action):
     assert "DATABASE_URL" not in error.value.message
 
 
-def test_retraining_without_training_data(tmp_path, monkeypatch):
-    monkeypatch.setattr(interface_module, "TRAIN_PATH", tmp_path / "absent.csv")
+def test_retraining_without_confirmation():
 
-    with pytest.raises(gr.Error) as error:
-        interface_module.reentrainer_modele("frequence", True, True)
+    with pytest.raises(gr.Error, match="Please confirm"):
+        interface_module.reentrainer_modele(
+            "frequence", True, False
+        )
 
-    assert error.value.message == interface_module.NO_TRAINING_DATA
+
+def test_retraining_without_token_configured(monkeypatch):
+
+    monkeypatch.delenv("RETRAIN_ADMIN_TOKEN", raising=False)
+
+    with pytest.raises(gr.Error, match="Unauthorized"):
+        interface_module.reentrainer_modele(
+            "frequence", True, True
+        )
+
+
+def test_retraining_invalid_token(monkeypatch):
+
+    monkeypatch.setenv("RETRAIN_ADMIN_TOKEN", "test-token")
+
+    with pytest.raises(gr.Error, match="Unauthorized"):
+        interface_module.reentrainer_modele(
+            "frequence", True, True, "wrong-token"
+        )
+
+
+def test_retraining_valid_token(monkeypatch):
+
+    monkeypatch.setenv("RETRAIN_ADMIN_TOKEN", "test-token")
+
+    def fake_train(modele, demo=False):
+        assert modele == "frequence"
+        assert demo is True
+        return {"statut": "Candidate created"}
+
+    monkeypatch.setattr(
+        interface_module,
+        "train_candidate",
+        fake_train,
+    )
+
+    result = interface_module.reentrainer_modele(
+        "frequence", True, True, "test-token"
+    )
+
+    assert "Candidate created" in result
 
 
 def test_empty_required_field_in_the_form(contract):

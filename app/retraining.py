@@ -39,7 +39,29 @@ def get_training_feedback():
         donnees.append(contrat)
 
     return donnees
+# ============================================================
+# APPROVAL OF TRAINING OBSERVATIONS
+# ============================================================
 
+def approve_feedback(prediction_id: int):
+    """Approve a verified observation for retraining."""
+
+    with get_connection() as conn:
+
+        result = conn.execute(
+            """
+            UPDATE prediction_feedback
+            SET eligible_for_training = TRUE
+            WHERE prediction_id = %s
+            RETURNING prediction_id
+            """,
+            (prediction_id,),
+        ).fetchone()
+
+        if result is None:
+            raise ValueError("Unknown feedback identifier.")
+
+    return "Observation approved for retraining."
 
 # ============================================================
 # MODULE TEST

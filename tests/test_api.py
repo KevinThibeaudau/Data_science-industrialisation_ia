@@ -13,7 +13,7 @@ from claim_amount import predict as claim_module
 from frequence import predict as frequency_module
 
 client = TestClient(app)
-test_model_error_becomes_422
+
 PREDICTION_ROUTES = ["/predict_frequency", "/predict_amount", "/predict"]
 
 
